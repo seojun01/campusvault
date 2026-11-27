@@ -1,5 +1,8 @@
 // 공개 시연용 학생회 준비: 배포 → 운영 지갑 가스비 → 선거(회장 = 운영자) → 재정국장 → Operating
+// 회장은 개인키 없이 PRESIDENT_ADDRESS만 주면, 회장이 할 일(후보 등록·재정국장 임명)에서 멈추고 사이트 버튼을 기다린다
 // 실행: npx hardhat run scripts/setup-council.js --network sepolia   (로컬 확인: --network localhost, ELECTION_STEP_SEC=5)
+const fs = require("fs");
+const path = require("path");
 const { ethers, network } = require("hardhat");
 const { deployAll, DEMO, SPEC } = require("./deploy");
 const { signCredential } = require("./lib/credential");
@@ -12,6 +15,22 @@ const env = (k, d) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const wait = async (tx) => (await tx).wait();
+const OUT = path.join(__dirname, "../.ops"); // 회장이 사이트에서 불러올 증명서 JSON (git·볼트 사본 제외)
+
+/// 회장이 사이트에서 버튼을 누를 때까지 10초마다 확인한다
+async function waitFor(check, what) {
+  console.log(`\n⏸  ${what}`);
+  for (;;) {
+    try { if (await check()) return console.log("   확인됨, 계속합니다"); } catch { /* RPC 일시 오류는 다음 확인에서 */ }
+    await sleep(10000);
+  }
+}
+const saveJson = (name, obj) => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const file = path.join(OUT, name);
+  fs.writeFileSync(file, JSON.stringify(obj, null, 2));
+  return file;
+};
 
 async function untilTime(t) {
   for (;;) {
@@ -32,7 +51,11 @@ async function main() {
   const [deployer] = await ethers.getSigners();
   const provider = ethers.provider;
   const school = new ethers.Wallet(env("SCHOOL_KEY"), provider);
-  const president = new ethers.Wallet(env("PRESIDENT_KEY"), provider);
+  // 회장: 키가 있으면 스크립트가 대신, 없으면 PRESIDENT_ADDRESS로 사이트에서 직접 (권장: 메인 계정 키를 파일에 두지 않음)
+  const president = process.env.PRESIDENT_KEY
+    ? new ethers.Wallet(process.env.PRESIDENT_KEY, provider)
+    : { address: ethers.getAddress(env("PRESIDENT_ADDRESS")) };
+  const manual = !president.signTransaction;
   const ops = opsWallets(provider);
   const step = Number(env("ELECTION_STEP_SEC", "600"));
   const seeds = seedPayers(provider, Number(env("SEED_PAYERS", "10")));
@@ -56,11 +79,13 @@ async function main() {
   // 2. 배포: 시연 기간·늦은 납부 허용, 투표 최소 3표
   const now0 = (await provider.getBlock("latest")).timestamp;
   const buffer = local ? 5 : 120; // 배포에 걸리는 시간 여유
-  const revealEnd = now0 + 3 * step + buffer;
+  // 회장이 직접 등록하면 사이트를 열고 버튼을 누를 시간이 필요하다
+  const reg = manual ? Number(env("REGISTER_SEC", "1800")) : step;
+  const revealEnd = now0 + reg + 2 * step + buffer;
   const c = await deployAll({
     school: school.address, auditor: ops.auditor.address, residual: deployer.address,
     durations: local && process.env.USE_SPEC ? SPEC : DEMO, late: true, minVotes: 3,
-    registerEnd: step + buffer, commitEnd: 2 * step + buffer, revealEnd: 3 * step + buffer,
+    registerEnd: reg + buffer, commitEnd: reg + step + buffer, revealEnd: reg + 2 * step + buffer,
     termLength: Math.max(termEnd - revealEnd, Number(DEMO[0]) + 3600),
   });
 
@@ -75,8 +100,19 @@ async function main() {
   };
 
   // 4. 선거: 회장(운영자)·부회장 팀 등록 → 투표자 3명 commit → reveal → finalize
-  const e = c.Election.connect(president);
-  await wait(e.registerCandidate(...(await credFor(president, "president")), ops.vicePresident.address));
+  const presCred = await credFor(president, "president");
+  if (manual) {
+    const file = saveJson("president-credential.json", { credential: { ...presCred[0], id: presCred[0].id.toString(), expiresAt: presCred[0].expiresAt.toString() }, signature: presCred[1] });
+    await waitFor(async () => (await c.Election.teamCount()) > 0n && (await c.Election.candidates(1)).president === president.address, [
+      `회장 후보 등록을 기다립니다 (${Math.round(reg / 60)}분 안에):`,
+      `   1) 다른 터미널: cd frontend && VITE_CHAIN_ID=${chainId} npm run dev → http://localhost:5173`,
+      `   2) MetaMask ${president.address} 계정, ${local ? "Hardhat Local" : "Sepolia"} 네트워크로 연결`,
+      `   3) "발급자·학생 지갑" 탭 → 파일 불러오기: ${file}`,
+      `   4) "선거" 탭 → 러닝메이트 주소 ${ops.vicePresident.address} 입력 → "회장 후보 등록"`,
+    ].join("\n"));
+  } else {
+    await wait(c.Election.connect(president).registerCandidate(...presCred, ops.vicePresident.address));
+  }
   await wait(c.Election.connect(ops.vicePresident).joinTeam(1, ...(await credFor(ops.vicePresident, "vp"))));
   console.log("후보 등록 완료. 투표 단계를 기다립니다");
   await untilTime(Number(await c.Election.registerEnd()));
@@ -96,7 +132,18 @@ async function main() {
 
   // 5. 재정국장 임명(회장) → 확인(부회장)
   const v = c.DuesSafe;
-  await wait(v.connect(president).appointTreasurer(ops.treasurer.address, ...(await credFor(ops.treasurer, "treasurer"))));
+  const tCred = await credFor(ops.treasurer, "treasurer");
+  if (manual) {
+    const file = saveJson("treasurer-credential.json", { credential: { ...tCred[0], id: tCred[0].id.toString(), expiresAt: tCred[0].expiresAt.toString() }, signature: tCred[1] });
+    await waitFor(async () => (await v.pendingTreasurer()) === ops.treasurer.address, [
+      "회장 당선! 재정국장 지명을 기다립니다:",
+      `   "집행부 패널" 탭 → 대상 주소 ${ops.treasurer.address} 입력`,
+      `   → 아래 칸에 이 파일 내용을 붙여 넣기: ${file}`,
+      `   → "재정국장 지명"`,
+    ].join("\n"));
+  } else {
+    await wait(v.connect(president).appointTreasurer(ops.treasurer.address, ...tCred));
+  }
   await wait(v.connect(ops.vicePresident).confirmTreasurer());
 
   // 6. 시드 납부자: 아침 제안 시점의 잔액·구간 기준. 투표는 하지 않는다 (수강생 몫)

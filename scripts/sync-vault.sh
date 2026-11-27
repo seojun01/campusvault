@@ -7,6 +7,6 @@ mkdir -p "$dst"
 rsync -a --delete \
   --exclude node_modules --exclude artifacts --exclude cache --exclude typechain-types \
   --exclude coverage --exclude .git --exclude frontend/dist \
-  --include .env.example --exclude '.env*' --exclude .vercel \
+  --include .env.example --exclude '.env*' --exclude .vercel --exclude .ops \
   --exclude .superpowers --exclude '*.md' \
   "$src" "$dst"
