@@ -8,6 +8,7 @@ import Election from "./tabs/Election.jsx";
 import ExecPanel from "./tabs/ExecPanel.jsx";
 import StudentCred from "./tabs/StudentCred.jsx";
 import Issuer from "./tabs/Issuer.jsx";
+import StudentApp from "./student/StudentApp.jsx";
 
 /// 역할별로 보이는 탭. 역할은 체인에서 읽은 주소로 정한다 (화면에서 숨길 뿐, 권한 검사는 컨트랙트가 한다)
 const TABS = [
@@ -114,17 +115,17 @@ export default function App() {
   return (
     <>
       <header>
-        <h1>CampusVault</h1>
+        <h1>CampusVault <small>시연용 · 실제 돈 없음</small></h1>
         <div>
           {s?.roles.map((r) => <span key={r} className="tag">{r}</span>)}
           <span className="mono">{conn?.account ? short(conn.account) : "지갑 없음"}</span>
         </div>
       </header>
-      <nav>
+      {!s?.role.student && <nav>
         {visible.map(([name]) => (
           <button key={name} className={name === current?.[0] ? "on" : ""} onClick={() => setTabName(name)}>{name}</button>
         ))}
-      </nav>
+      </nav>}
       <main>
         {msg && <div className={`msg ${msg.err ? "err" : "ok"}`}>{msg.err ?? msg.ok}</div>}
         {isLocal && s && conn?.account && s.eth < 10n ** 17n && (
@@ -135,7 +136,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {s && Tab ? <Tab {...ctx} key={tick} /> : <p>체인 읽는 중…{isLocal && " (로컬 노드가 켜져 있어야 합니다)"}</p>}
+        {s?.role.student ? <StudentApp {...ctx} key={tick} /> : s && Tab ? <Tab {...ctx} key={tick} /> : <p>체인 읽는 중…{isLocal && " (로컬 노드가 켜져 있어야 합니다)"}</p>}
       </main>
     </>
   );
