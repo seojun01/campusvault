@@ -19,10 +19,35 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     enum Phase { Pending, Collecting, Operating, Dissolved }
+    enum Tier { Small, Medium, Large }
+    enum Status { Proposed, Approved, Timelock, Voting, Frozen, Passed, Executed, Rejected }
+
+    struct Proposal {
+        address proposer;
+        address to;
+        uint256 amount;
+        Tier tier;
+        Status status;
+        bool viaVote; // 납부자 투표를 거쳤거나 거치는 중 (투표 없는 지출 누적에서 빠진다)
+        uint64 timelockEnd;
+        uint64 voteEnd;
+        uint64 executedAt;
+        uint32 challenges;
+        uint32 votesFor;
+        uint32 votesAgainst;
+        uint32 round;
+        Status frozenFrom;
+        uint64 frozenRemaining;
+        bytes32 receipt;
+        string reason;
+    }
 
     uint256 public constant FEE = 12_000;
     uint256 public constant REFUND_PERIOD = 14 days;
     uint256 public constant MAX_STAFF = 20;
+    uint256 public constant SMALL_LIMIT = 30_000;
+    uint256 public constant TIMELOCK = 3 days;
+    uint256 public constant VOTE_PERIOD = 3 days;
 
     IERC20 public immutable token;
     StudentCertificate public immutable cert;
@@ -50,12 +75,18 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     mapping(bytes32 => bool) private _keyUsed;
     uint256 public payerCount;
 
+    Proposal[] private _proposals;
+    mapping(uint256 => mapping(address => bool)) private _approved;
+
     event ExecutiveGranted(address president, address vicePresident, uint64 termEnd);
     event TreasurerAppointed(address treasurer);
     event StaffAdded(address staff);
     event StaffRemoved(address staff);
     event Paid(address payer);
     event Refunded(address payer);
+    event Proposed(uint256 id, address proposer, address to, uint256 amount, Tier tier);
+    event Approved(uint256 id, address approver);
+    event Executed(uint256 id);
 
     error WrongPhase();
     error NotAllowed();
@@ -193,5 +224,96 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     /// Operating부터는 납부가 없으므로 고정된다. 금액 구간의 기준.
     function totalRaised() public view returns (uint256) {
         return payerCount * FEE;
+    }
+
+    // ───────── 지출 ─────────
+
+    function proposalCount() external view returns (uint256) {
+        return _proposals.length;
+    }
+
+    function getProposal(uint256 id) external view returns (Proposal memory) {
+        return _proposals[id];
+    }
+
+    function propose(address to, uint256 amount, string calldata reason)
+        external
+        inPhase(Phase.Operating)
+        returns (uint256 id)
+    {
+        bool exec = isExecutive(msg.sender);
+        if (!exec && !_isActiveStaff(msg.sender)) revert NotAllowed();
+        if (to == address(0) || amount == 0 || amount > token.balanceOf(address(this))) revert InvalidInput();
+        Tier tier = _classify(amount);
+        id = _proposals.length;
+        Proposal storage p = _proposals.push();
+        p.proposer = msg.sender;
+        p.to = to;
+        p.amount = amount;
+        p.tier = tier;
+        p.reason = reason;
+        if (exec) _approved[id][msg.sender] = true; // 집행부가 낸 제안은 제안자를 1표로 센다
+        emit Proposed(id, msg.sender, to, amount, tier);
+    }
+
+    function approveProposal(uint256 id) external inPhase(Phase.Operating) {
+        Proposal storage p = _proposals[id];
+        if (!isExecutive(msg.sender) || p.status != Status.Proposed || _approved[id][msg.sender]) revert NotAllowed();
+        _approved[id][msg.sender] = true;
+        emit Approved(id, msg.sender);
+        if (_validApprovals(id) < _required()) return;
+        if (p.tier == Tier.Small) {
+            p.status = Status.Approved;
+        } else if (p.tier == Tier.Medium) {
+            p.status = Status.Timelock;
+            p.timelockEnd = uint64(block.timestamp + TIMELOCK);
+        } else {
+            _openVote(p);
+        }
+    }
+
+    function execute(uint256 id) external nonReentrant inPhase(Phase.Operating) {
+        if (block.timestamp >= termEnd) revert WrongPhase();
+        Proposal storage p = _proposals[id];
+        bool ready = p.status == Status.Approved || p.status == Status.Passed
+            || (p.status == Status.Timelock && block.timestamp >= p.timelockEnd);
+        if (!ready || _validApprovals(id) < _required()) revert NotAllowed();
+        p.status = Status.Executed;
+        p.executedAt = uint64(block.timestamp);
+        token.safeTransfer(p.to, p.amount);
+        emit Executed(id);
+    }
+
+    function _openVote(Proposal storage p) internal {
+        p.status = Status.Voting;
+        p.viaVote = true;
+        p.round++;
+        p.voteEnd = uint64(block.timestamp + VOTE_PERIOD);
+    }
+
+    /// 단건 기준으로 구간을 정한다. (누적 한도는 아래에서 덧붙인다)
+    function _classify(uint256 amount) internal view returns (Tier) {
+        uint256 total = totalRaised();
+        if (amount * 100 >= total * 20) return Tier.Large;
+        if (amount <= SMALL_LIMIT && amount * 100 <= total * 5) return Tier.Small;
+        return Tier.Medium;
+    }
+
+    function _validApprovals(uint256 id) internal view returns (uint256 n) {
+        address[3] memory ex = [president, vicePresident, treasurer];
+        for (uint256 i; i < 3; i++) {
+            if (_approved[id][ex[i]] && isExecutive(ex[i])) n++;
+        }
+    }
+
+    /// max(2, 유효 집행부원 과반): 한 명만 남아도 혼자서는 집행할 수 없다.
+    function _required() internal view returns (uint256) {
+        address[3] memory ex = [president, vicePresident, treasurer];
+        uint256 valid;
+        for (uint256 i; i < 3; i++) {
+            if (isExecutive(ex[i])) valid++;
+        }
+        uint256 majority = valid / 2 + 1;
+        return majority > 2 ? majority : 2;
     }
 }
