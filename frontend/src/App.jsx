@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { connect, contractsFor, faucet, reason, short, loadCred } from "./chain.js";
+import { connect, contractsFor, faucet, isLocal, reason, short, loadCred } from "./chain.js";
+import Start from "./tabs/Start.jsx";
 import Dashboard from "./tabs/Dashboard.jsx";
 import PayRefund from "./tabs/PayRefund.jsx";
 import Proposals from "./tabs/Proposals.jsx";
@@ -8,7 +9,7 @@ import ExecPanel from "./tabs/ExecPanel.jsx";
 import Credentials from "./tabs/Credentials.jsx";
 
 const TABS = [
-  ["금고 대시보드", Dashboard], ["납부·환불", PayRefund], ["지출 목록", Proposals],
+  ["시작하기", Start], ["금고 대시보드", Dashboard], ["납부·환불", PayRefund], ["지출 목록", Proposals],
   ["선거", Election], ["집행부 패널", ExecPanel], ["발급자·학생 지갑", Credentials],
 ];
 
@@ -16,11 +17,11 @@ const TABS = [
 async function snapshot(c, account) {
   const v = c.DuesSafe;
   const [now, phase, balance, payerCount, totalRaised, refundableUntil, termEnd, president, vicePresident,
-    treasurer, pendingTreasurer, auditor, owner, issuer, dissolved, claimDeadline, dissolveShare] = await Promise.all([
+    treasurer, pendingTreasurer, auditor, owner, issuer, dissolved, claimDeadline, dissolveShare, allowLatePayment] = await Promise.all([
     v.runner.provider.getBlock("latest").then((b) => b.timestamp), v.phase(), c.MockKRW.balanceOf(v.target),
     v.payerCount(), v.totalRaised(), v.refundableUntil(), v.termEnd(), v.president(), v.vicePresident(),
     v.treasurer(), v.pendingTreasurer(), v.auditor(), v.owner(), c.StudentCertificate.issuer(), v.dissolved(),
-    v.claimDeadline(), v.dissolveShare(),
+    v.claimDeadline(), v.dissolveShare(), v.allowLatePayment(),
   ]);
   const me = account
     ? await Promise.all([v.isExecutive(account), v.isStaff(account), v.paid(account), c.MockKRW.balanceOf(account), v.claimed(account),
@@ -41,7 +42,7 @@ async function snapshot(c, account) {
   }
   return {
     now, phase: Number(phase), balance, payerCount, totalRaised, refundableUntil, termEnd, president, vicePresident,
-    treasurer, pendingTreasurer, auditor, owner, issuer, dissolved, claimDeadline, dissolveShare,
+    treasurer, pendingTreasurer, auditor, owner, issuer, dissolved, claimDeadline, dissolveShare, allowLatePayment,
     isExec: me[0], isStaff: me[1], isPayer: me[2], myBalance: me[3], claimed: me[4], eth: me[5], roles,
   };
 }
@@ -70,7 +71,9 @@ export default function App() {
   /// 트랜잭션 한 건(또는 여러 건)을 보내고 결과를 알린 뒤 화면을 새로 읽는다.
   const run = async (label, fn) => {
     // 가스비가 없으면 MetaMask가 수수료 경고만 띄우므로 미리 막는다
-    if (conn?.account && s?.eth === 0n) return setMsg({ err: `${label}: 먼저 "로컬 테스트 ETH 받기"를 누르세요` });
+    if (conn?.account && s?.eth === 0n) {
+      return setMsg({ err: `${label}: 가스비(ETH)가 없습니다. ${isLocal ? '"로컬 테스트 ETH 받기"를 누르세요' : "\"시작하기\" 탭에서 Sepolia ETH 받는 법을 보세요"}` });
+    }
     setMsg({ ok: `${label} 진행 중…` });
     try {
       for (const tx of [].concat(await fn())) await tx?.wait?.();
@@ -99,7 +102,7 @@ export default function App() {
       </nav>
       <main>
         {msg && <div className={`msg ${msg.err ? "err" : "ok"}`}>{msg.err ?? msg.ok}</div>}
-        {s && conn?.account && s.eth < 10n ** 17n && (
+        {isLocal && s && conn?.account && s.eth < 10n ** 17n && (
           <div className="msg err">
             이 계정에 가스비(ETH)가 없습니다.{" "}
             <button className="act" onClick={() => faucet(conn.account).then(() => { setMsg({ ok: "테스트 ETH 100개를 채웠습니다" }); refresh(); }, (e) => setMsg({ err: reason(e) }))}>

@@ -1,11 +1,13 @@
 import React, { useState } from "react";
-import { CRED_TYPES, demoCred, saveCred, short, studentKeyOf } from "../chain.js";
-import cfg from "../contracts.json";
+import { CRED_TYPES, api, cfg, demoCred, isLocal, saveCred, short, studentKeyOf } from "../chain.js";
 
 export default function Credentials({ c, s, account, cred, setMsg, refresh }) {
   const [f, setF] = useState({ holder: "", studentNo: "", id: "", secret: "", days: "365" });
   const [out, setOut] = useState("");
   const [paste, setPaste] = useState("");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(false);
   const isSchool = account?.toLowerCase() === s.issuer.toLowerCase();
   const set = (k) => (x) => setF({ ...f, [k]: x.target.value });
 
@@ -36,14 +38,39 @@ export default function Credentials({ c, s, account, cred, setMsg, refresh }) {
     refresh();
   };
 
+  const requestCode = async () => {
+    try {
+      await api("request-code", { email, address: account });
+      setSent(true);
+      setMsg({ ok: `${email}로 인증 코드를 보냈습니다 (스팸함도 확인하세요)` });
+    } catch (e) { setMsg({ err: e.message }); }
+  };
+  const issueByMail = async () => {
+    try { await keep(await api("issue", { email, address: account, code })); } catch (e) { setMsg({ err: e.message }); }
+  };
+
   return (
     <>
+      {!isLocal && (
+        <section>
+          <h2>학생 증명서 받기 (학교 메일 인증)</h2>
+          <p><small>학교 메일 1개당 1명으로 인정됩니다. 같은 메일로 지갑을 바꿔 다시 받아도 한 번만 납부·투표할 수 있습니다.</small></p>
+          <div className="row">
+            <input placeholder="학교 메일 (예: 20231234@hallym.ac.kr)" value={email} onChange={(x) => setEmail(x.target.value)} size={34} />
+            <button className="act" disabled={!account || !email} onClick={requestCode}>인증 코드 받기</button>
+          </div>
+          <div className="row">
+            <input placeholder="6자리 코드" value={code} onChange={(x) => setCode(x.target.value)} size={10} />
+            <button className="act" disabled={!account || !sent || code.length !== 6} onClick={issueByMail}>증명서 발급</button>
+          </div>
+        </section>
+      )}
       <section>
         <h2>학생 지갑</h2>
         <p>{cred ? <>보관 중: 번호 {cred.credential.id}, 발급자 <span className="mono">{short(cred.credential.issuer)}</span></> : "보관한 증명서 없음"}</p>
         <div className="row">
           <input type="file" accept=".json" disabled={!account} onChange={async (x) => keep(JSON.parse(await x.target.files[0].text()))} />
-          <button className="act" disabled={!account} onClick={async () => keep(await demoCred(account))}>시연용 증명서 불러오기</button>
+          {isLocal && <button className="act" disabled={!account} onClick={async () => keep(await demoCred(account))}>시연용 증명서 불러오기</button>}
         </div>
         <textarea placeholder="또는 증명서 JSON 붙여 넣기" value={paste} onChange={(x) => setPaste(x.target.value)} />
         <button className="act" disabled={!account || !paste} onClick={() => keep(JSON.parse(paste))}>붙여 넣은 증명서 보관</button>

@@ -1,7 +1,11 @@
 import { ethers } from "ethers";
-import cfg from "./contracts.json";
-
-export const RPC = "http://127.0.0.1:8545";
+// 체인별 주소 파일(contracts.<chainId>.json) 중 빌드 때 VITE_CHAIN_ID로 고른다. 기본은 로컬.
+const configs = import.meta.glob("./contracts.*.json", { eager: true, import: "default" });
+export const CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
+export const cfg = configs[`./contracts.${CHAIN_ID}.json`];
+if (!cfg) throw new Error(`contracts.${CHAIN_ID}.json이 없습니다. 배포 스크립트를 먼저 실행하세요`);
+export const isLocal = CHAIN_ID === 31337;
+export const RPC = import.meta.env.VITE_RPC_URL ?? (isLocal ? "http://127.0.0.1:8545" : "https://ethereum-sepolia-rpc.publicnode.com");
 export const PHASES = ["Pending", "Collecting(납부·환불)", "Operating(운영)", "Dissolved(해산)"];
 export const TIERS = ["소액", "중액", "고액"];
 export const STATUSES = ["승인 대기", "승인됨", "공개 대기", "납부자 투표", "동결", "가결", "집행됨", "부결·취소"];
@@ -18,10 +22,11 @@ export async function connect() {
     const provider = new ethers.JsonRpcProvider(RPC);
     return { provider, signer: null, account: null };
   }
-  const chainHex = "0x" + cfg.chainId.toString(16);
+  const chainHex = "0x" + CHAIN_ID.toString(16);
   try {
     await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chainHex }] });
-  } catch {
+  } catch (e) {
+    if (!isLocal) throw new Error("MetaMask에서 Sepolia 네트워크로 바꿔 주세요 (설정 → 테스트 네트워크 보기)");
     await window.ethereum.request({
       method: "wallet_addEthereumChain",
       params: [{ chainId: chainHex, chainName: "Hardhat Local", rpcUrls: [RPC], nativeCurrency: { name: "ETH", symbol: "ETH", decimals: 18 } }],
@@ -43,6 +48,14 @@ export const reason = (e) => e?.revert?.name ?? e?.shortMessage ?? e?.message ??
 export const loadCred = (addr) => JSON.parse(localStorage.getItem(`cred:${addr?.toLowerCase()}`) ?? "null");
 export const saveCred = (addr, c) => localStorage.setItem(`cred:${addr.toLowerCase()}`, JSON.stringify(c));
 export const credArgs = (c) => [c.credential, c.signature];
+
+/// 메일 인증 발급 API (Vercel 함수)
+export async function api(path, body) {
+  const r = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: `서버 응답 오류 (${r.status})` }));
+  if (!r.ok) throw new Error(j.error ?? `실패 (${r.status})`);
+  return j;
+}
 
 export async function demoCred(addr) {
   const all = await fetch("/demo-credentials.json").then((r) => (r.ok ? r.json() : {}));

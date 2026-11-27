@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { PHASES, date, short, won } from "../chain.js";
+import { PHASES, cfg, date, short, won } from "../chain.js";
 
 export default function Dashboard({ c, s }) {
   const [logs, setLogs] = useState([]);
   useEffect(() => {
     // 이벤트 로그가 곧 공개 장부다
-    Promise.all([c.DuesSafe.queryFilter("*", 0), c.Election.queryFilter("*", 0)]).then(([a, b]) =>
+    Promise.all([c.DuesSafe.queryFilter("*", cfg.deployBlock ?? 0), c.Election.queryFilter("*", cfg.deployBlock ?? 0)]).then(([a, b]) =>
       setLogs([...a, ...b].sort((x, y) => x.blockNumber - y.blockNumber || x.index - y.index).reverse()));
   }, [c]);
   const fmt = (l) => (l.args ? l.args.map((x) => (typeof x === "string" && x.startsWith("0x") && x.length === 42 ? short(x) : String(x))).join(", ") : "");
