@@ -67,12 +67,18 @@ async function main() {
   console.log(`회장 ${president.address}, 부회장 ${ops.vicePresident.address}, 재정국장 ${ops.treasurer.address}, 감사 ${ops.auditor.address}`);
 
   // 1. 가스비 분배 (Sepolia ETH, 실제 가치 없음). 이미 있으면 건너뛴다. 학교 지갑은 서명만 해서 필요 없다
-  const need = ethers.parseEther(local ? "1" : "0.003");
-  const minDeployer = ethers.parseEther("0.06");
-  if (!local && (await provider.getBalance(deployer.address)) < minDeployer) {
-    throw new Error(`배포 지갑 Sepolia ETH 부족: 0.06 이상 필요 (${deployer.address})`);
+  // 지갑마다 넣어 주는 가스비. 각 지갑은 트랜잭션 2–4건만 보낸다
+  const need = ethers.parseEther(local ? "1" : env("FUND_PER_WALLET", "0.002"));
+  const wallets = [president, ...Object.values(ops), ...seeds];
+  if (!local) {
+    // 필요 금액 = 분배액 + 배포·선거 가스(약 1,200만 가스)를 지금 가스비의 3배로 잡은 여유
+    const gasPrice = (await provider.getFeeData()).gasPrice ?? 0n;
+    const estimate = need * BigInt(wallets.length) + 12_000_000n * gasPrice * 3n;
+    const have = await provider.getBalance(deployer.address);
+    console.log(`필요 예상 ${ethers.formatEther(estimate)} ETH, 보유 ${ethers.formatEther(have)} ETH (가스비 ${ethers.formatUnits(gasPrice, "gwei")} gwei)`);
+    if (have < estimate) throw new Error(`배포 지갑 Sepolia ETH 부족 (${deployer.address}). 파우셋에서 더 받거나 가스비가 내려갈 때 다시 실행하세요`);
   }
-  for (const w of [president, ...Object.values(ops), ...seeds]) {
+  for (const w of wallets) {
     if ((await provider.getBalance(w.address)) < need) await wait(deployer.sendTransaction({ to: w.address, value: need }));
   }
 
