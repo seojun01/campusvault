@@ -48,6 +48,8 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     uint256 public constant SMALL_LIMIT = 30_000;
     uint256 public constant TIMELOCK = 3 days;
     uint256 public constant VOTE_PERIOD = 3 days;
+    uint256 public constant WINDOW = 7 days;
+    uint256 public constant WINDOW_SMALL_LIMIT = 60_000;
 
     IERC20 public immutable token;
     StudentCertificate public immutable cert;
@@ -77,6 +79,8 @@ contract DuesSafe is Ownable, ReentrancyGuard {
 
     Proposal[] private _proposals;
     mapping(uint256 => mapping(address => bool)) private _approved;
+    mapping(uint256 => mapping(address => bool)) private _challenged;
+    mapping(uint256 => mapping(uint256 => mapping(address => bool))) private _voted; // id → round → voter
 
     event ExecutiveGranted(address president, address vicePresident, uint64 termEnd);
     event TreasurerAppointed(address treasurer);
@@ -87,6 +91,9 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     event Proposed(uint256 id, address proposer, address to, uint256 amount, Tier tier);
     event Approved(uint256 id, address approver);
     event Executed(uint256 id);
+    event Challenged(uint256 id, address payer);
+    event Voted(uint256 id, address voter, bool support);
+    event Resolved(uint256 id, bool passed);
 
     error WrongPhase();
     error NotAllowed();
@@ -275,6 +282,7 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     function execute(uint256 id) external nonReentrant inPhase(Phase.Operating) {
         if (block.timestamp >= termEnd) revert WrongPhase();
         Proposal storage p = _proposals[id];
+        if (p.status == Status.Voting && block.timestamp >= p.voteEnd) _resolve(id, p);
         bool ready = p.status == Status.Approved || p.status == Status.Passed
             || (p.status == Status.Timelock && block.timestamp >= p.timelockEnd);
         if (!ready || _validApprovals(id) < _required()) revert NotAllowed();
@@ -284,19 +292,83 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         emit Executed(id);
     }
 
+    /// 납부자가 대기 중인 중액 제안에 이의를 낸다. 납부자 10%(올림)가 모이면 그 시점부터 3일 투표.
+    function challenge(uint256 id) external inPhase(Phase.Operating) {
+        Proposal storage p = _proposals[id];
+        if (!paid[msg.sender] || _challenged[id][msg.sender]) revert NotAllowed();
+        if (p.status != Status.Timelock || block.timestamp >= p.timelockEnd) revert WrongPhase();
+        _challenged[id][msg.sender] = true;
+        p.challenges++;
+        emit Challenged(id, msg.sender);
+        if (p.challenges >= _ceilPct(payerCount, 10)) _openVote(p);
+    }
+
+    function vote(uint256 id, bool support) external inPhase(Phase.Operating) {
+        Proposal storage p = _proposals[id];
+        if (!paid[msg.sender] || _voted[id][p.round][msg.sender]) revert NotAllowed();
+        if ((p.status != Status.Voting && p.status != Status.Frozen) || block.timestamp >= p.voteEnd) {
+            revert WrongPhase();
+        }
+        _voted[id][p.round][msg.sender] = true;
+        if (support) p.votesFor++;
+        else p.votesAgainst++;
+        emit Voted(id, msg.sender, support);
+    }
+
+    /// 투표 기간이 끝난 제안의 결과를 확정한다. 누구나 호출할 수 있다.
+    function resolve(uint256 id) external {
+        Proposal storage p = _proposals[id];
+        if ((p.status != Status.Voting && p.status != Status.Frozen) || block.timestamp < p.voteEnd) {
+            revert WrongPhase();
+        }
+        _resolve(id, p);
+    }
+
+    function _resolve(uint256 id, Proposal storage p) internal {
+        bool passed = uint256(p.votesFor) + p.votesAgainst >= _ceilPct(payerCount, 20) && p.votesFor > p.votesAgainst;
+        p.status = passed ? Status.Passed : Status.Rejected;
+        emit Resolved(id, passed);
+    }
+
     function _openVote(Proposal storage p) internal {
         p.status = Status.Voting;
         p.viaVote = true;
         p.round++;
+        p.votesFor = 0;
+        p.votesAgainst = 0;
         p.voteEnd = uint64(block.timestamp + VOTE_PERIOD);
     }
 
-    /// 단건 기준으로 구간을 정한다. (누적 한도는 아래에서 덧붙인다)
-    function _classify(uint256 amount) internal view returns (Tier) {
+    function _ceilPct(uint256 n, uint256 pct) internal pure returns (uint256) {
+        return (n * pct + 99) / 100;
+    }
+
+    /// 단건 기준으로 구간을 정한 뒤, 7일·임기 누적 한도를 넘으면 상위 절차로 올린다.
+    /// shortcut: 부결 안 된 제안을 전부 순회한다(O(n)). 한 임기 제안 수가 수백 건을 넘으면 누적값을 저장하는 방식으로 바꾼다.
+    function _classify(uint256 amount) internal view returns (Tier tier) {
         uint256 total = totalRaised();
         if (amount * 100 >= total * 20) return Tier.Large;
-        if (amount <= SMALL_LIMIT && amount * 100 <= total * 5) return Tier.Small;
-        return Tier.Medium;
+        tier = amount <= SMALL_LIMIT && amount * 100 <= total * 5 ? Tier.Small : Tier.Medium;
+
+        uint256 winSmall;
+        uint256 winSmallMed;
+        uint256 termSmall;
+        uint256 termNoVote;
+        for (uint256 i; i < _proposals.length; i++) {
+            Proposal storage q = _proposals[i];
+            if (q.status == Status.Rejected || q.tier == Tier.Large) continue;
+            bool inWindow = q.status != Status.Executed || q.executedAt + WINDOW > block.timestamp;
+            if (q.tier == Tier.Small) {
+                termSmall += q.amount;
+                if (inWindow) winSmall += q.amount;
+            }
+            if (inWindow) winSmallMed += q.amount;
+            if (!q.viaVote) termNoVote += q.amount;
+        }
+        if (tier == Tier.Small && (winSmall + amount > WINDOW_SMALL_LIMIT || (termSmall + amount) * 100 > total * 10)) {
+            tier = Tier.Medium;
+        }
+        if ((winSmallMed + amount) * 100 > total * 20 || (termNoVote + amount) * 100 > total * 40) tier = Tier.Large;
     }
 
     function _validApprovals(uint256 id) internal view returns (uint256 n) {
