@@ -7,6 +7,9 @@ if (fs.existsSync(`${__dirname}/.env`)) process.loadEnvFile(`${__dirname}/.env`)
 module.exports = {
   solidity: { version: "0.8.24", settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "cancun" } },
   networks: {
+    // 시연용 로컬 노드(npm run demo:node)만 3초마다 블록을 만든다: MetaMask가 새 블록을 봐야 잔액·nonce·가스 추정 캐시를 갱신한다
+    // 테스트는 시간 제어가 필요해 그대로(automine만) 둔다
+    ...(process.env.DEMO_NODE ? { hardhat: { mining: { auto: true, interval: 3000 } } } : {}),
     ...(process.env.SEPOLIA_RPC_URL && process.env.DEPLOYER_KEY
       ? { sepolia: { url: process.env.SEPOLIA_RPC_URL, accounts: [process.env.DEPLOYER_KEY], chainId: 11155111 } }
       : {}),
