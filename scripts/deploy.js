@@ -1,41 +1,56 @@
 // 증명서·토큰·금고·선거 배포. 계정 0 = owner, 1 = 학교, 2 = 감사, 3 = 잔여금 수령.
-// 실행: npx hardhat run scripts/deploy.js --network localhost  → frontend/src/contracts.json 생성
+// 실행: npx hardhat run scripts/deploy.js --network localhost  → frontend/src/contracts.<chainId>.json 생성
 const fs = require("fs");
 const path = require("path");
 const hre = require("hardhat");
 const { ethers } = hre;
 
 const DAY = 86400;
+const HOUR = 3600;
+// 기획서 기간 [환불, 공개 대기, 투표, 누적 창, 청구]과 공개 시연용 짧은 기간
+const SPEC = [14 * DAY, 3 * DAY, 3 * DAY, 7 * DAY, 90 * DAY];
+const DEMO = [1 * HOUR, 6 * HOUR, 8 * HOUR, 7 * DAY, 3 * DAY];
 const NAMES = ["StudentCertificate", "MockKRW", "DuesSafe", "Election"];
 
-async function deployAll({ registerEnd = DAY, commitEnd = 2 * DAY, revealEnd = 3 * DAY } = {}) {
-  const [, school, auditor, residual] = await ethers.getSigners();
+/// 배포 계정(owner)은 첫 signer. school·auditor·residual 주소, 기간, 늦은 납부, 선거 일정은 인자로 받는다.
+async function deployAll({
+  school, auditor, residual, durations = SPEC, late = false, minVotes = 1,
+  registerEnd = DAY, commitEnd = 2 * DAY, revealEnd = 3 * DAY, termLength = 365 * DAY,
+} = {}) {
+  if (!school) {
+    const s = await ethers.getSigners();
+    [school, auditor, residual] = [s[1].address, s[2].address, s[3].address];
+  }
+  const startBlock = await ethers.provider.getBlockNumber();
   const cert = await ethers.deployContract("StudentCertificate");
-  await (await cert.registerIssuer(school.address, "Hallym University")).wait();
+  await (await cert.registerIssuer(school, "Hallym University (demo)")).wait();
   const token = await ethers.deployContract("MockKRW", ["Mock KRW", "mKRW"]);
-  const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, auditor.address, residual.address]);
+  const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, auditor, residual, durations, late]);
+  await vault.waitForDeployment();
   const now = (await ethers.provider.getBlock("latest")).timestamp;
   const election = await ethers.deployContract("Election", [
-    cert.target, vault.target, 1, now + registerEnd, now + commitEnd, now + revealEnd, 365 * DAY,
+    cert.target, vault.target, minVotes, now + registerEnd, now + commitEnd, now + revealEnd, termLength,
   ]);
+  await election.waitForDeployment();
   await (await vault.setElection(election.target)).wait();
   const c = { StudentCertificate: cert, MockKRW: token, DuesSafe: vault, Election: election };
-  writeFrontendConfig(c);
+  writeFrontendConfig(c, startBlock);
   return c;
 }
 
-function writeFrontendConfig(c) {
+function writeFrontendConfig(c, deployBlock) {
   const out = { chainId: Number(hre.network.config.chainId ?? 31337), addresses: {}, abis: {} };
+  out.deployBlock = deployBlock; // 이벤트 조회 시작 블록 (공개 RPC는 조회 범위 제한이 있다)
   for (const n of NAMES) {
     out.addresses[n] = c[n].target;
     out.abis[n] = hre.artifacts.readArtifactSync(n).abi;
   }
-  const file = path.join(__dirname, "../frontend/src/contracts.json");
+  const file = path.join(__dirname, `../frontend/src/contracts.${out.chainId}.json`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(out, null, 2));
   console.log(JSON.stringify(out.addresses, null, 2));
 }
 
-module.exports = { deployAll, DAY };
+module.exports = { deployAll, DAY, HOUR, SPEC, DEMO };
 
 if (require.main === module) deployAll().catch((e) => { console.error(e); process.exitCode = 1; });

@@ -2,7 +2,7 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
 const { time, loadFixture } = require("@nomicfoundation/hardhat-toolbox/network-helpers");
-const { DAY, deployVault, makeIssuer } = require("./helpers");
+const { DAY, deployVault, makeIssuer, SPEC } = require("./helpers");
 
 const hundred = () => deployVault({ payers: 100 });
 
@@ -45,7 +45,7 @@ describe("리뷰 수정", () => {
     const cert = await ethers.deployContract("StudentCertificate");
     await cert.registerIssuer(s[1].address, "H");
     const token = await ethers.deployContract("MockKRW", ["K", "K"]);
-    const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, s[2].address, s[3].address]);
+    const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, s[2].address, s[3].address, SPEC, false]);
     const now = await time.latest();
     const e = await ethers.deployContract("Election", [cert.target, vault.target, 1, now + DAY, now + 2 * DAY, now + 3 * DAY, 365 * DAY]);
     const issue = await makeIssuer(cert, s[1]);
@@ -61,7 +61,7 @@ describe("리뷰 수정", () => {
     const a = await c.issue(c.auditor.address, 8888);
     await expect(c.vault.connect(c.president).appointTreasurer(c.auditor.address, a.cred, a.sig)).to.be.reverted;
     const [owner, , p, , , , auditor, residual] = await ethers.getSigners();
-    const v2 = await ethers.deployContract("DuesSafe", [owner.address, owner.address, auditor.address, residual.address]);
+    const v2 = await ethers.deployContract("DuesSafe", [owner.address, owner.address, auditor.address, residual.address, SPEC, false]);
     const ref = { issuer: owner.address, id: 1, expiresAt: 2n ** 60n };
     await expect(v2.grantExecutive(auditor.address, p.address, ref, ref, (await time.latest()) + 365 * DAY)).to.be.reverted;
   });
@@ -71,9 +71,9 @@ describe("리뷰 수정", () => {
     const Z = ethers.ZeroAddress;
     for (const args of [[Z, owner.address, auditor.address, residual.address], [owner.address, Z, auditor.address, residual.address],
       [owner.address, owner.address, Z, residual.address], [owner.address, owner.address, auditor.address, Z]]) {
-      await expect(ethers.deployContract("DuesSafe", args)).to.be.reverted;
+      await expect(ethers.deployContract("DuesSafe", [...args, SPEC, false])).to.be.reverted;
     }
-    const vault = await ethers.deployContract("DuesSafe", [owner.address, owner.address, auditor.address, residual.address]);
+    const vault = await ethers.deployContract("DuesSafe", [owner.address, owner.address, auditor.address, residual.address, SPEC, false]);
     const ref = { issuer: owner.address, id: 1, expiresAt: 2n ** 60n };
     await expect(vault.grantExecutive(p.address, v.address, ref, ref, (await time.latest()) + 14 * DAY)).to.be.reverted;
     const now = await time.latest();

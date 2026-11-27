@@ -43,14 +43,26 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     }
 
     uint256 public constant FEE = 12_000;
-    uint256 public constant REFUND_PERIOD = 14 days;
     uint256 public constant MAX_STAFF = 20;
     uint256 public constant SMALL_LIMIT = 30_000;
-    uint256 public constant TIMELOCK = 3 days;
-    uint256 public constant VOTE_PERIOD = 3 days;
-    uint256 public constant WINDOW = 7 days;
     uint256 public constant WINDOW_SMALL_LIMIT = 60_000;
-    uint256 public constant CLAIM_PERIOD = 90 days;
+
+    /// 기간은 배포 때 정한다: 테스트는 기획서 값(14일·3일·3일·7일·90일), 공개 시연은 짧은 값.
+    struct Durations {
+        uint64 refund;
+        uint64 timelock;
+        uint64 vote;
+        uint64 window;
+        uint64 claim;
+    }
+
+    uint64 public immutable refundPeriod;
+    uint64 public immutable timelock;
+    uint64 public immutable votePeriod;
+    uint64 public immutable window;
+    uint64 public immutable claimPeriod;
+    /// 시연 전용: 운영 중에도 납부를 받는다 (기획서 규칙은 납부자 명단 고정 = false)
+    bool public immutable allowLatePayment;
 
     IERC20 public immutable token;
     StudentCertificate public immutable cert;
@@ -113,9 +125,21 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     error InvalidInput();
     error InvalidCredential();
 
-    constructor(IERC20 token_, StudentCertificate cert_, address auditor_, address residualRecipient_)
-        Ownable(msg.sender)
-    {
+    constructor(
+        IERC20 token_,
+        StudentCertificate cert_,
+        address auditor_,
+        address residualRecipient_,
+        Durations memory d,
+        bool allowLatePayment_
+    ) Ownable(msg.sender) {
+        if (d.refund == 0 || d.timelock == 0 || d.vote == 0 || d.window == 0 || d.claim == 0) revert InvalidInput();
+        refundPeriod = d.refund;
+        timelock = d.timelock;
+        votePeriod = d.vote;
+        window = d.window;
+        claimPeriod = d.claim;
+        allowLatePayment = allowLatePayment_;
         if (
             address(token_) == address(0) || address(cert_) == address(0) || auditor_ == address(0)
                 || residualRecipient_ == address(0)
@@ -158,14 +182,14 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         if (msg.sender != (election == address(0) ? owner() : election)) revert NotAllowed();
         if (president_ == address(0) || vicePresident_ == address(0) || president_ == vicePresident_) revert InvalidInput();
         if (president_ == auditor || vicePresident_ == auditor) revert InvalidInput(); // 감사는 겸직 불가
-        if (termEnd_ <= block.timestamp + REFUND_PERIOD) revert InvalidInput(); // 운영 기간이 있어야 한다
+        if (termEnd_ <= block.timestamp + refundPeriod) revert InvalidInput(); // 운영 기간이 있어야 한다
         president = president_;
         vicePresident = vicePresident_;
         _execRef[president_] = presRef;
         _execRef[vicePresident_] = vpRef;
         termEnd = termEnd_;
         granted = true;
-        refundableUntil = uint64(block.timestamp + REFUND_PERIOD);
+        refundableUntil = uint64(block.timestamp + refundPeriod);
         emit ExecutiveGranted(president_, vicePresident_, termEnd_);
     }
 
@@ -224,7 +248,10 @@ contract DuesSafe is Ownable, ReentrancyGuard {
 
     // ───────── 납부·환불 ─────────
 
-    function pay(Credential calldata cred, bytes calldata sig) external nonReentrant inPhase(Phase.Collecting) {
+    function pay(Credential calldata cred, bytes calldata sig) external nonReentrant {
+        Phase ph = phase();
+        bool lateOk = allowLatePayment && ph == Phase.Operating && block.timestamp < termEnd;
+        if (ph != Phase.Collecting && !lateOk) revert WrongPhase();
         (bool ok, bytes32 key) = cert.verify(cred, sig, msg.sender);
         if (!ok) revert InvalidCredential();
         if (paid[msg.sender] || _keyUsed[key]) revert NotAllowed();
@@ -294,7 +321,7 @@ contract DuesSafe is Ownable, ReentrancyGuard {
             p.status = Status.Approved;
         } else if (p.tier == Tier.Medium) {
             p.status = Status.Timelock;
-            p.timelockEnd = uint64(block.timestamp + TIMELOCK);
+            p.timelockEnd = uint64(block.timestamp + timelock);
         } else {
             _openVote(p);
         }
@@ -384,7 +411,7 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         p.round++;
         p.votesFor = 0;
         p.votesAgainst = 0;
-        p.voteEnd = uint64(block.timestamp + VOTE_PERIOD);
+        p.voteEnd = uint64(block.timestamp + votePeriod);
         emit Frozen(id);
     }
 
@@ -416,7 +443,7 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         dissolved = true;
         uint256 snapshot = token.balanceOf(address(this));
         dissolveShare = payerCount == 0 ? 0 : snapshot / payerCount;
-        claimDeadline = uint64(block.timestamp + CLAIM_PERIOD);
+        claimDeadline = uint64(block.timestamp + claimPeriod);
         emit Dissolved(snapshot, dissolveShare);
     }
 
@@ -441,7 +468,7 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         p.round++;
         p.votesFor = 0;
         p.votesAgainst = 0;
-        p.voteEnd = uint64(block.timestamp + VOTE_PERIOD);
+        p.voteEnd = uint64(block.timestamp + votePeriod);
     }
 
     function _ceilPct(uint256 n, uint256 pct) internal pure returns (uint256) {
@@ -462,7 +489,7 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         for (uint256 i; i < _proposals.length; i++) {
             Proposal storage q = _proposals[i];
             if (q.status == Status.Rejected || q.tier == Tier.Large) continue;
-            bool inWindow = q.status != Status.Executed || q.executedAt + WINDOW > block.timestamp;
+            bool inWindow = q.status != Status.Executed || q.executedAt + window > block.timestamp;
             if (q.tier == Tier.Small) {
                 termSmall += q.amount;
                 if (inWindow) winSmall += q.amount;

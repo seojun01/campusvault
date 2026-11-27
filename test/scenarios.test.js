@@ -2,7 +2,7 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
 const { time, loadFixture } = require("@nomicfoundation/hardhat-toolbox/network-helpers");
-const { FEE, DAY, deployVault, newWallet, payAs, makeIssuer } = require("./helpers");
+const { FEE, DAY, SPEC, deployVault, newWallet, payAs, makeIssuer } = require("./helpers");
 
 const hundred = () => deployVault({ payers: 100 });
 const collecting = () => deployVault({ payers: 1, toOperating: false });
@@ -82,7 +82,7 @@ describe("기획서 Ⅲ장 시나리오", () => {
       const cert = await ethers.deployContract("StudentCertificate");
       await cert.registerIssuer(s[1].address, "Hallym");
       const token = await ethers.deployContract("MockKRW", ["K", "K"]);
-      const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, s[2].address, s[3].address]);
+      const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, s[2].address, s[3].address, SPEC, false]);
       const now = await time.latest();
       const e = await ethers.deployContract("Election", [cert.target, vault.target, 1, now + DAY, now + 2 * DAY, now + 3 * DAY, 365 * DAY]);
       await vault.setElection(e.target);

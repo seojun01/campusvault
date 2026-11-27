@@ -4,6 +4,8 @@ const { signCredential, studentKeyOf } = require("../scripts/lib/credential");
 
 const FEE = 12000n;
 const DAY = 86400;
+// 기획서 기간: 환불 14일, 공개 대기 3일, 투표 3일, 누적 창 7일, 청구 90일
+const SPEC = [14 * DAY, 3 * DAY, 3 * DAY, 7 * DAY, 90 * DAY];
 
 // 학생 지갑과 증명서를 만들어 주는 작은 발급소. 학번마다 studentKey가 고정된다.
 async function makeIssuer(cert, school) {
@@ -37,7 +39,7 @@ async function deployVault({ payers = 0, tokenName = "MockKRW", toOperating = tr
   const token = tokenName === "MockKRW"
     ? await ethers.deployContract("MockKRW", ["Mock KRW", "mKRW"])
     : await ethers.deployContract(tokenName);
-  const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, auditor.address, residual.address]);
+  const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, auditor.address, residual.address, SPEC, false]);
   const issue = await makeIssuer(cert, school);
 
   const p = await issue(president.address, 1);
@@ -64,4 +66,4 @@ async function deployVault({ payers = 0, tokenName = "MockKRW", toOperating = tr
   };
 }
 
-module.exports = { FEE, DAY, deployVault, makeIssuer, newWallet, payAs };
+module.exports = { FEE, DAY, SPEC, deployVault, makeIssuer, newWallet, payAs };

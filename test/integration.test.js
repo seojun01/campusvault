@@ -1,7 +1,7 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
 const { time } = require("@nomicfoundation/hardhat-toolbox/network-helpers");
-const { FEE, DAY, makeIssuer, newWallet, payAs } = require("./helpers");
+const { FEE, DAY, makeIssuer, newWallet, payAs, SPEC } = require("./helpers");
 
 const commitOf = (choice, salt, voter) =>
   ethers.solidityPackedKeccak256(["uint256", "bytes32", "address"], [choice, salt, voter]);
@@ -12,7 +12,7 @@ async function world() {
   const cert = await ethers.deployContract("StudentCertificate");
   await cert.registerIssuer(school.address, "Hallym");
   const token = await ethers.deployContract("MockKRW", ["K", "K"]);
-  const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, auditor.address, residual.address]);
+  const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, auditor.address, residual.address, SPEC, false]);
   const now = await time.latest();
   const e = await ethers.deployContract("Election", [cert.target, vault.target, 1, now + DAY, now + 2 * DAY, now + 3 * DAY, 365 * DAY]);
   await vault.setElection(e.target);

@@ -1,0 +1,97 @@
+// 공개 시연용 학생회 준비: 배포 → 운영 지갑 가스비 → 선거(회장 = 운영자) → 재정국장 → Operating
+// 실행: npx hardhat run scripts/setup-council.js --network sepolia   (로컬 확인: --network localhost, ELECTION_STEP_SEC=5)
+const { ethers, network } = require("hardhat");
+const { deployAll, DEMO, SPEC } = require("./deploy");
+const { signCredential } = require("./lib/credential");
+const { opsWallets } = require("./lib/ops");
+
+const env = (k, d) => {
+  const v = process.env[k] ?? d;
+  if (v === undefined) throw new Error(`.env에 ${k} 필요`);
+  return v;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const wait = async (tx) => (await tx).wait();
+
+async function untilTime(t) {
+  for (;;) {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    if (now >= t) return;
+    process.stdout.write(`\r  다음 단계까지 ${t - now}초…   `);
+    await sleep(Math.min(15, t - now) * 1000);
+    if (network.name === "localhost" || network.name === "hardhat") await network.provider.send("evm_mine");
+  }
+}
+
+async function main() {
+  const [deployer] = await ethers.getSigners();
+  const provider = ethers.provider;
+  const school = new ethers.Wallet(env("SCHOOL_KEY"), provider);
+  const president = new ethers.Wallet(env("PRESIDENT_KEY"), provider);
+  const ops = opsWallets(provider);
+  const step = Number(env("ELECTION_STEP_SEC", "600"));
+  const termEnd = Math.floor(new Date(env("TERM_END", "2026-12-31T23:59:00+09:00")).getTime() / 1000);
+  const chainId = (await provider.getNetwork()).chainId;
+  const local = chainId === 31337n;
+
+  console.log(`네트워크 ${network.name} (${chainId}), 배포자 ${deployer.address}`);
+  console.log(`회장 ${president.address}, 부회장 ${ops.vicePresident.address}, 재정국장 ${ops.treasurer.address}, 감사 ${ops.auditor.address}`);
+
+  // 1. 가스비 분배 (Sepolia ETH, 실제 가치 없음). 이미 있으면 건너뛴다
+  const need = ethers.parseEther(local ? "1" : "0.005");
+  for (const w of [school, president, ...Object.values(ops)]) {
+    if ((await provider.getBalance(w.address)) < need) await wait(deployer.sendTransaction({ to: w.address, value: need }));
+  }
+
+  // 2. 배포: 시연 기간·늦은 납부 허용, 투표 최소 3표
+  const now0 = (await provider.getBlock("latest")).timestamp;
+  const buffer = local ? 5 : 120; // 배포에 걸리는 시간 여유
+  const revealEnd = now0 + 3 * step + buffer;
+  const c = await deployAll({
+    school: school.address, auditor: ops.auditor.address, residual: deployer.address,
+    durations: local && process.env.USE_SPEC ? SPEC : DEMO, late: true, minVotes: 3,
+    registerEnd: step + buffer, commitEnd: 2 * step + buffer, revealEnd: 3 * step + buffer,
+    termLength: Math.max(termEnd - revealEnd, Number(DEMO[0]) + 3600),
+  });
+
+  // 3. 운영자 쪽 증명서 (학교 키로 직접 서명, 메일 인증 불필요)
+  const expiresAt = Math.floor(new Date("2027-01-31T00:00:00+09:00").getTime() / 1000);
+  let nextId = 1n;
+  const credFor = async (w, role) => {
+    const { cred, sig } = await signCredential(school, c.StudentCertificate.target, chainId, {
+      id: nextId++, holder: w.address, studentKey: ethers.id(`campusvault-ops:${role}`), expiresAt,
+    });
+    return [cred, sig];
+  };
+
+  // 4. 선거: 회장(운영자)·부회장 팀 등록 → 투표자 3명 commit → reveal → finalize
+  const e = c.Election.connect(president);
+  await wait(e.registerCandidate(...(await credFor(president, "president")), ops.vicePresident.address));
+  await wait(c.Election.connect(ops.vicePresident).joinTeam(1, ...(await credFor(ops.vicePresident, "vp"))));
+  console.log("후보 등록 완료. 투표 단계를 기다립니다");
+  await untilTime(Number(await c.Election.registerEnd()));
+  const salts = {};
+  for (const v of ["voter1", "voter2", "voter3"]) {
+    salts[v] = ethers.hexlify(ethers.randomBytes(32));
+    const commitment = ethers.solidityPackedKeccak256(["uint256", "bytes32", "address"], [1, salts[v], ops[v].address]);
+    await wait(c.Election.connect(ops[v]).commitVote(commitment, ...(await credFor(ops[v], v))));
+  }
+  console.log("\n투표 제출 완료. 공개 단계를 기다립니다");
+  await untilTime(Number(await c.Election.commitEnd()));
+  for (const v of ["voter1", "voter2", "voter3"]) await wait(c.Election.connect(ops[v]).revealVote(1, salts[v]));
+  console.log("\n투표 공개 완료. 확정을 기다립니다");
+  await untilTime(Number(await c.Election.revealEnd()));
+  await wait(c.Election.finalize());
+  if ((await c.DuesSafe.president()) !== president.address) throw new Error("선거 무효: 회장이 선출되지 않았습니다");
+
+  // 5. 재정국장 임명(회장) → 확인(부회장)
+  const v = c.DuesSafe;
+  await wait(v.connect(president).appointTreasurer(ops.treasurer.address, ...(await credFor(ops.treasurer, "treasurer"))));
+  await wait(v.connect(ops.vicePresident).confirmTreasurer());
+
+  console.log(`\n완료: 회장 ${await v.president()}, 재정국장 ${await v.treasurer()}`);
+  console.log(`환불 기간 끝 ${new Date(Number(await v.refundableUntil()) * 1000).toLocaleString("ko-KR")} 이후 운영 단계`);
+  console.log(`임기 끝 ${new Date(Number(await v.termEnd()) * 1000).toLocaleString("ko-KR")}`);
+}
+
+main().catch((err) => { console.error(err); process.exitCode = 1; });

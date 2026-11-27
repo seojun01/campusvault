@@ -51,7 +51,7 @@ contract Election {
         uint64 termLength_
     ) {
         if (!(block.timestamp < registerEnd_ && registerEnd_ < commitEnd_ && commitEnd_ < revealEnd_)) revert WrongPhase();
-        if (termLength_ <= safe_.REFUND_PERIOD()) revert WrongPhase(); // 임기가 환불 기간보다 길어야 운영 기간이 생긴다
+        if (termLength_ <= safe_.refundPeriod()) revert WrongPhase(); // 임기가 환불 기간보다 길어야 운영 기간이 생긴다
         cert = cert_;
         safe = safe_;
         minVotes = minVotes_;

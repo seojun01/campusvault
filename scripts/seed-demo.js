@@ -16,7 +16,7 @@ async function warp(seconds) {
 async function main() {
   const s = await ethers.getSigners();
   const school = s[1];
-  const c = await deployAll();
+  const c = await deployAll();  // 로컬 시연: 기획서 기간, 시간 이동으로 진행
   const chainId = (await ethers.provider.getNetwork()).chainId;
   const expiresAt = (await ethers.provider.getBlock("latest")).timestamp + 400 * DAY;
 
