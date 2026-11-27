@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { connect, contractsFor, faucet, isLocal, reason, short, loadCred } from "./chain.js";
+import { connect, contractsFor, ethBalance, faucet, isLocal, reason, short, loadCred } from "./chain.js";
 import Start from "./tabs/Start.jsx";
 import Dashboard from "./tabs/Dashboard.jsx";
 import PayRefund from "./tabs/PayRefund.jsx";
@@ -25,7 +25,7 @@ async function snapshot(c, account) {
   ]);
   const me = account
     ? await Promise.all([v.isExecutive(account), v.isStaff(account), v.paid(account), c.MockKRW.balanceOf(account), v.claimed(account),
-      v.runner.provider.getBalance(account)])
+      ethBalance(account)])
     : [false, false, false, 0n, false, 0n];
   const roles = [];
   if (!account) roles.push("읽기 전용");

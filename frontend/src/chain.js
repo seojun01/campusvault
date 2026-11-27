@@ -72,8 +72,14 @@ export async function demoCred(addr) {
 }
 
 /// 로컬 하드햇 체인 전용: 어떤 계정이든 테스트 ETH 100개를 채운다 (가스비용). 실제 네트워크에서는 동작하지 않는다.
-export const faucet = (addr) =>
-  new ethers.JsonRpcProvider(RPC).send("hardhat_setBalance", [addr, "0x" + ethers.parseEther("100").toString(16)]);
+export async function faucet(addr) {
+  const p = new ethers.JsonRpcProvider(RPC);
+  await p.send("hardhat_setBalance", [addr, "0x" + ethers.parseEther("100").toString(16)]);
+  await p.send("evm_mine", []); // 새 블록이 있어야 MetaMask가 캐시한 잔액을 버린다
+}
+
+/// 가스비 잔액은 체인에서 직접 읽는다. MetaMask는 같은 블록 안에서는 예전 잔액을 돌려준다
+export const ethBalance = (addr) => new ethers.JsonRpcProvider(RPC).getBalance(addr);
 
 export const commitOf = (choice, salt, voter) =>
   ethers.solidityPackedKeccak256(["uint256", "bytes32", "address"], [choice, salt, voter]);
