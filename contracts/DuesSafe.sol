@@ -50,6 +50,7 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     uint256 public constant VOTE_PERIOD = 3 days;
     uint256 public constant WINDOW = 7 days;
     uint256 public constant WINDOW_SMALL_LIMIT = 60_000;
+    uint256 public constant CLAIM_PERIOD = 90 days;
 
     IERC20 public immutable token;
     StudentCertificate public immutable cert;
@@ -82,6 +83,11 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     mapping(uint256 => mapping(address => bool)) private _challenged;
     mapping(uint256 => mapping(uint256 => mapping(address => bool))) private _voted; // id → round → voter
 
+    mapping(address => bool) private _dissolveApproved;
+    uint256 public dissolveShare;
+    uint64 public claimDeadline;
+    mapping(address => bool) public claimed;
+
     event ExecutiveGranted(address president, address vicePresident, uint64 termEnd);
     event TreasurerAppointed(address treasurer);
     event StaffAdded(address staff);
@@ -94,6 +100,12 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     event Challenged(uint256 id, address payer);
     event Voted(uint256 id, address voter, bool support);
     event Resolved(uint256 id, bool passed);
+    event Frozen(uint256 id);
+    event Unfrozen(uint256 id);
+    event ReceiptAttached(uint256 id, bytes32 hash);
+    event Dissolved(uint256 snapshot, uint256 share);
+    event DissolutionClaimed(address payer, uint256 share);
+    event Swept(uint256 amount);
 
     error WrongPhase();
     error NotAllowed();
@@ -326,8 +338,83 @@ contract DuesSafe is Ownable, ReentrancyGuard {
 
     function _resolve(uint256 id, Proposal storage p) internal {
         bool passed = uint256(p.votesFor) + p.votesAgainst >= _ceilPct(payerCount, 20) && p.votesFor > p.votesAgainst;
-        p.status = passed ? Status.Passed : Status.Rejected;
         emit Resolved(id, passed);
+        if (!passed) {
+            p.status = Status.Rejected;
+        } else if (p.status == Status.Voting) {
+            p.status = Status.Passed;
+        } else {
+            // 동결 해제 가결: 동결 전 상태로 돌아가고 timelock은 남은 시간부터 다시 흐른다
+            p.status = p.frozenFrom;
+            if (p.status == Status.Timelock) p.timelockEnd = uint64(block.timestamp + p.frozenRemaining);
+            emit Unfrozen(id);
+        }
+    }
+
+    /// 감사가 승인 대기·timelock 중인 제안을 동결한다. 해제는 납부자 투표로만 한다.
+    function freeze(uint256 id) external inPhase(Phase.Operating) {
+        if (msg.sender != auditor) revert NotAllowed();
+        Proposal storage p = _proposals[id];
+        if (p.status != Status.Proposed && p.status != Status.Approved && p.status != Status.Timelock) {
+            revert WrongPhase();
+        }
+        p.frozenFrom = p.status;
+        p.frozenRemaining = p.status == Status.Timelock && p.timelockEnd > block.timestamp
+            ? uint64(p.timelockEnd - block.timestamp)
+            : 0;
+        p.status = Status.Frozen;
+        p.round++;
+        p.votesFor = 0;
+        p.votesAgainst = 0;
+        p.voteEnd = uint64(block.timestamp + VOTE_PERIOD);
+        emit Frozen(id);
+    }
+
+    function attachReceipt(uint256 id, bytes32 hash) external {
+        Proposal storage p = _proposals[id];
+        if (!isExecutive(msg.sender) || p.status != Status.Executed || p.receipt != 0 || hash == 0) revert NotAllowed();
+        p.receipt = hash;
+        emit ReceiptAttached(id, hash);
+    }
+
+    // ───────── 해산 ─────────
+
+    /// 임기 종료 후엔 누구나 즉시, 그 전엔 Operating에서 집행부가 필요 승인 수만큼 호출해야 해산된다.
+    function dissolve() external {
+        Phase ph = phase();
+        if (block.timestamp < termEnd) {
+            if (ph != Phase.Operating) revert WrongPhase();
+            if (!isExecutive(msg.sender) || _dissolveApproved[msg.sender]) revert NotAllowed();
+            _dissolveApproved[msg.sender] = true;
+            address[3] memory ex = [president, vicePresident, treasurer];
+            uint256 n;
+            for (uint256 i; i < 3; i++) {
+                if (_dissolveApproved[ex[i]] && isExecutive(ex[i])) n++;
+            }
+            if (n < _required()) return;
+        } else if (ph == Phase.Pending || ph == Phase.Dissolved) {
+            revert WrongPhase();
+        }
+        dissolved = true;
+        uint256 snapshot = token.balanceOf(address(this));
+        dissolveShare = payerCount == 0 ? 0 : snapshot / payerCount;
+        claimDeadline = uint64(block.timestamp + CLAIM_PERIOD);
+        emit Dissolved(snapshot, dissolveShare);
+    }
+
+    function claimDissolution() external nonReentrant inPhase(Phase.Dissolved) {
+        if (!paid[msg.sender] || claimed[msg.sender] || block.timestamp >= claimDeadline) revert NotAllowed();
+        claimed[msg.sender] = true;
+        token.safeTransfer(msg.sender, dissolveShare);
+        emit DissolutionClaimed(msg.sender, dissolveShare);
+    }
+
+    /// 청구 기한 뒤 남은 돈(나머지 포함)을 지정 주소로 보낸다.
+    function sweep() external nonReentrant inPhase(Phase.Dissolved) {
+        if (block.timestamp < claimDeadline) revert WrongPhase();
+        uint256 amount = token.balanceOf(address(this));
+        token.safeTransfer(residualRecipient, amount);
+        emit Swept(amount);
     }
 
     function _openVote(Proposal storage p) internal {
