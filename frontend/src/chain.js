@@ -49,8 +49,17 @@ export const short = (a) => (a && a !== ethers.ZeroAddress ? `${a.slice(0, 6)}�
 export const date = (t) => (Number(t) ? new Date(Number(t) * 1000).toLocaleString("ko-KR") : "-");
 export const won = (n) => `${Number(n).toLocaleString("ko-KR")}원`;
 
-/// 실패 이유를 커스텀 에러 이름으로 보여 준다.
-export const reason = (e) => e?.revert?.name ?? e?.shortMessage ?? e?.message ?? String(e);
+const allErrors = new ethers.Interface(Object.values(cfg.abis).flat().filter((x) => x.type === "error"));
+
+/// 실패 이유를 커스텀 에러 이름으로 보여 준다. 토큰·증명서 컨트랙트에서 난 오류도 이름을 찾는다
+export function reason(e) {
+  if (e?.revert?.name) return e.revert.name;
+  const data = e?.data ?? e?.info?.error?.data ?? e?.error?.data;
+  if (typeof data === "string" && data.startsWith("0x") && data.length >= 10) {
+    try { return allErrors.parseError(data).name; } catch { /* 모르는 오류면 아래 메시지 */ }
+  }
+  return e?.shortMessage ?? e?.message ?? String(e);
+}
 
 // 학생 증명서는 주소별로 브라우저에 보관한다.
 export const loadCred = (addr) => JSON.parse(localStorage.getItem(`cred:${addr?.toLowerCase()}`) ?? "null");

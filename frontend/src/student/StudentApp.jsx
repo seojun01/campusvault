@@ -149,7 +149,11 @@ function PayStep({ c, s, cred, run, account }) {
             {hasToken ? "모의 원화 12,000원 있음 ✓" : "① 모의 원화 12,000원 받기"}
           </button>
           <button className="btn" disabled={!hasToken || !cred}
-            onClick={() => run("회비 내기", async () => [await c.MockKRW.approve(v.target, FEE), await v.pay(...credArgs(cred))])}>
+            onClick={() => run("회비 내기", async () => {
+              // 허락이 블록에 기록된 뒤 납부한다. MetaMask가 예전 블록 기준으로 가스를 추정해 "허락 없음"으로 실패하지 않게 한도를 직접 준다
+              if ((await c.MockKRW.allowance(account, v.target)) < FEE) await (await c.MockKRW.approve(v.target, FEE)).wait();
+              return v.pay(...credArgs(cred), { gasLimit: 400_000n });
+            })}>
             ② 회비 내기
           </button>
         </div>

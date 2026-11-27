@@ -22,7 +22,10 @@ export default function PayRefund({ c, s, account, run, cred }) {
           모의 원화 12,000원 받기
         </button>
         <button className="act" disabled={!cred || !canPay || s.isPayer}
-          onClick={() => run("회비 납부", async () => [await c.MockKRW.approve(v.target, fee), await v.pay(...credArgs(cred))])}>
+          onClick={() => run("회비 납부", async () => {
+            if ((await c.MockKRW.allowance(account, v.target)) < fee) await (await c.MockKRW.approve(v.target, fee)).wait();
+            return v.pay(...credArgs(cred), { gasLimit: 400_000n }); // MetaMask의 낡은 가스 추정을 건너뛴다
+          })}>
           회비 납부 (approve → pay)
         </button>
         <button className="act" disabled={s.phase !== 1 || !s.isPayer} onClick={() => run("환불", () => v.claimRefund())}>
