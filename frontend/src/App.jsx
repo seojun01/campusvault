@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { connect, contractsFor, reason, short, loadCred } from "./chain.js";
+import { connect, contractsFor, faucet, reason, short, loadCred } from "./chain.js";
 import Dashboard from "./tabs/Dashboard.jsx";
 import PayRefund from "./tabs/PayRefund.jsx";
 import Proposals from "./tabs/Proposals.jsx";
@@ -23,8 +23,9 @@ async function snapshot(c, account) {
     v.claimDeadline(), v.dissolveShare(),
   ]);
   const me = account
-    ? await Promise.all([v.isExecutive(account), v.isStaff(account), v.paid(account), c.MockKRW.balanceOf(account), v.claimed(account)])
-    : [false, false, false, 0n, false];
+    ? await Promise.all([v.isExecutive(account), v.isStaff(account), v.paid(account), c.MockKRW.balanceOf(account), v.claimed(account),
+      v.runner.provider.getBalance(account)])
+    : [false, false, false, 0n, false, 0n];
   const roles = [];
   if (!account) roles.push("읽기 전용");
   else {
@@ -41,7 +42,7 @@ async function snapshot(c, account) {
   return {
     now, phase: Number(phase), balance, payerCount, totalRaised, refundableUntil, termEnd, president, vicePresident,
     treasurer, pendingTreasurer, auditor, owner, issuer, dissolved, claimDeadline, dissolveShare,
-    isExec: me[0], isStaff: me[1], isPayer: me[2], myBalance: me[3], claimed: me[4], roles,
+    isExec: me[0], isStaff: me[1], isPayer: me[2], myBalance: me[3], claimed: me[4], eth: me[5], roles,
   };
 }
 
@@ -96,6 +97,14 @@ export default function App() {
       </nav>
       <main>
         {msg && <div className={`msg ${msg.err ? "err" : "ok"}`}>{msg.err ?? msg.ok}</div>}
+        {s && conn?.account && s.eth < 10n ** 17n && (
+          <div className="msg err">
+            이 계정에 가스비(ETH)가 없습니다.{" "}
+            <button className="act" onClick={() => faucet(conn.account).then(() => { setMsg({ ok: "테스트 ETH 100개를 채웠습니다" }); refresh(); }, (e) => setMsg({ err: reason(e) }))}>
+              로컬 테스트 ETH 받기
+            </button>
+          </div>
+        )}
         {s ? <Tab {...ctx} key={tick} /> : <p>체인 읽는 중… (로컬 노드가 켜져 있어야 합니다)</p>}
       </main>
     </>

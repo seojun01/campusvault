@@ -50,6 +50,10 @@ export async function demoCred(addr) {
   return key ? all[key] : null;
 }
 
+/// 로컬 하드햇 체인 전용: 어떤 계정이든 테스트 ETH 100개를 채운다 (가스비용). 실제 네트워크에서는 동작하지 않는다.
+export const faucet = (addr) =>
+  new ethers.JsonRpcProvider(RPC).send("hardhat_setBalance", [addr, "0x" + ethers.parseEther("100").toString(16)]);
+
 export const commitOf = (choice, salt, voter) =>
   ethers.solidityPackedKeccak256(["uint256", "bytes32", "address"], [choice, salt, voter]);
 
