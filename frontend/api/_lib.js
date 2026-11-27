@@ -21,6 +21,9 @@ export const normEmail = (e) => String(e ?? "").trim().toLowerCase();
 export function allowedEmail(email, domain = process.env.ALLOWED_DOMAIN || "hallym.ac.kr") {
   const e = normEmail(email);
   // 학번 메일(8자리 숫자@학교 도메인)만: 이름 메일·별칭으로 한 사람이 studentKey를 여러 개 받지 못하게
+  // 교수·조교처럼 학번 메일이 아닌 사람은 운영자가 EXTRA_ALLOWED_EMAILS(쉼표 구분)에 직접 넣는다
+  const extra = (process.env.EXTRA_ALLOWED_EMAILS ?? "").split(",").map(normEmail).filter(Boolean);
+  if (extra.includes(e)) return true;
   const [local, host] = e.split("@");
   return /^[0-9]{8}$/.test(local ?? "") && host === domain.toLowerCase();
 }

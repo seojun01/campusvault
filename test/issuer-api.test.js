@@ -71,6 +71,15 @@ describe("메일 인증 발급 API 로직", () => {
     expect((await call({ email: "x@gmail.com", address: alice.address, code: "123456" })).status).to.equal(400);
   });
 
+  it("operator allowlist admits listed staff emails only", async () => {
+    process.env.EXTRA_ALLOWED_EMAILS = " Prof.Kim@hallym.ac.kr, ta01@hallym.ac.kr ";
+    expect(lib.allowedEmail("prof.kim@hallym.ac.kr")).to.equal(true);
+    expect(lib.allowedEmail("TA01@hallym.ac.kr")).to.equal(true);
+    expect(lib.allowedEmail("prof.lee@hallym.ac.kr")).to.equal(false);
+    delete process.env.EXTRA_ALLOWED_EMAILS;
+    expect(lib.allowedEmail("prof.kim@hallym.ac.kr")).to.equal(false);
+  });
+
   it("plus-addressing is rejected (one mailbox must not yield many studentKeys)", async () => {
     expect(lib.allowedEmail("20230000+1@hallym.ac.kr")).to.equal(false);
   });
