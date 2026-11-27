@@ -24,9 +24,9 @@ describe("메일 인증 발급 API 로직", () => {
   });
 
   it("same email → same studentKey even with another wallet; different email → different key", async () => {
-    const a = await issue("Kim@Hallym.ac.kr ", alice.address);
-    const b = await issue("kim@hallym.ac.kr", bob.address);
-    const c = await issue("lee@hallym.ac.kr", bob.address);
+    const a = await issue(" 20230001@Hallym.ac.kr ", alice.address);
+    const b = await issue("20230001@hallym.ac.kr", bob.address);
+    const c = await issue("20230002@hallym.ac.kr", bob.address);
     expect(a.credential.studentKey).to.equal(b.credential.studentKey);
     expect(a.credential.id).to.not.equal(b.credential.id);
     expect(c.credential.studentKey).to.not.equal(b.credential.studentKey);
@@ -34,19 +34,22 @@ describe("메일 인증 발급 API 로직", () => {
 
   it("code matches only for same email+address and expires after two buckets", async () => {
     const now = Date.now();
-    const code = lib.codeFor("kim@hallym.ac.kr", alice.address, lib.currentBucket(now), secret);
-    expect(lib.verifyCode("KIM@hallym.ac.kr", alice.address, code, secret, now)).to.equal(true);
-    expect(lib.verifyCode("kim@hallym.ac.kr", alice.address, code, secret, now + 600_000)).to.equal(true);
-    expect(lib.verifyCode("kim@hallym.ac.kr", alice.address, code, secret, now + 1_200_000)).to.equal(false);
-    expect(lib.verifyCode("kim@hallym.ac.kr", bob.address, code, secret, now)).to.equal(false);
-    expect(lib.verifyCode("kim@hallym.ac.kr", alice.address, "000000", "other", now)).to.equal(code === "000000");
+    const code = lib.codeFor("20230001@hallym.ac.kr", alice.address, lib.currentBucket(now), secret);
+    expect(lib.verifyCode("20230001@HALLYM.ac.kr", alice.address, code, secret, now)).to.equal(true);
+    expect(lib.verifyCode("20230001@hallym.ac.kr", alice.address, code, secret, now + 600_000)).to.equal(true);
+    expect(lib.verifyCode("20230001@hallym.ac.kr", alice.address, code, secret, now + 1_200_000)).to.equal(false);
+    expect(lib.verifyCode("20230001@hallym.ac.kr", bob.address, code, secret, now)).to.equal(false);
+    expect(lib.verifyCode("20230001@hallym.ac.kr", alice.address, "000000", "other", now)).to.equal(code === "000000");
   });
 
-  it("only school domain emails are allowed", async () => {
-    expect(lib.allowedEmail("a@hallym.ac.kr")).to.equal(true);
+  it("only student-ID school emails are allowed", async () => {
+    expect(lib.allowedEmail("20230000@hallym.ac.kr")).to.equal(true);
+    expect(lib.allowedEmail("a@hallym.ac.kr")).to.equal(false); // 이름 메일·별칭 불가
+    expect(lib.allowedEmail("2023516@hallym.ac.kr")).to.equal(false);
+    expect(lib.allowedEmail("202300007@hallym.ac.kr")).to.equal(false);
     expect(lib.allowedEmail("a@gmail.com")).to.equal(false);
     expect(lib.allowedEmail("a@evilhallym.ac.kr")).to.equal(false);
-    expect(lib.badInput({ email: "a@hallym.ac.kr", address: "0x123" })[0]).to.equal(400);
+    expect(lib.badInput({ email: "20230000@hallym.ac.kr", address: "0x123" })[0]).to.equal(400);
   });
 
   it("issue handler: 401 on wrong code, credential on right code; malformed code is rejected", async () => {
@@ -58,7 +61,7 @@ describe("메일 인증 발급 API 로직", () => {
       await handler({ method: "POST", body }, res);
       return out;
     };
-    const email = "kim@hallym.ac.kr";
+    const email = "20230001@hallym.ac.kr";
     expect((await call({ email, address: alice.address, code: "12" })).status).to.equal(401);
     expect((await call({ email, address: alice.address, code: "123456" })).status).to.equal(401);
     expect((await call({ email, address: alice.address, code: "１２３４５６" })).status).to.equal(401);
@@ -69,13 +72,12 @@ describe("메일 인증 발급 API 로직", () => {
   });
 
   it("plus-addressing is rejected (one mailbox must not yield many studentKeys)", async () => {
-    expect(lib.allowedEmail("kim+1@hallym.ac.kr")).to.equal(false);
-    expect(lib.allowedEmail("kim.lee_2@hallym.ac.kr")).to.equal(true);
+    expect(lib.allowedEmail("20230000+1@hallym.ac.kr")).to.equal(false);
   });
 
   it("code is 10 base32 chars (not brute-forceable like 6 digits)", async () => {
-    const code = lib.codeFor("kim@hallym.ac.kr", alice.address, 1, secret);
+    const code = lib.codeFor("20230001@hallym.ac.kr", alice.address, 1, secret);
     expect(code).to.match(/^[A-Z2-7]{10}$/);
-    expect(lib.verifyCode("kim@hallym.ac.kr", alice.address, ` ${code.toLowerCase()} `, secret, 1 * 600_000)).to.equal(true);
+    expect(lib.verifyCode("20230001@hallym.ac.kr", alice.address, ` ${code.toLowerCase()} `, secret, 1 * 600_000)).to.equal(true);
   });
 });

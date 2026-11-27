@@ -20,8 +20,9 @@ export const normEmail = (e) => String(e ?? "").trim().toLowerCase();
 
 export function allowedEmail(email, domain = process.env.ALLOWED_DOMAIN || "hallym.ac.kr") {
   const e = normEmail(email);
-  // "+" 별칭(a+1@)은 같은 메일함으로 가서 한 사람이 studentKey를 여러 개 받게 되므로 거부한다
-  return /^[a-z0-9._-]+@[a-z0-9.-]+$/.test(e) && e.endsWith(`@${domain.toLowerCase()}`);
+  // 학번 메일(8자리 숫자@학교 도메인)만: 이름 메일·별칭으로 한 사람이 studentKey를 여러 개 받지 못하게
+  const [local, host] = e.split("@");
+  return /^[0-9]{8}$/.test(local ?? "") && host === domain.toLowerCase();
 }
 
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -72,7 +73,7 @@ export function env(name) {
 
 /// 공통 입력 검사. 실패하면 [상태코드, 메시지]
 export function badInput(body) {
-  if (!allowedEmail(body?.email)) return [400, `학교 메일(@${process.env.ALLOWED_DOMAIN || "hallym.ac.kr"})만 쓸 수 있습니다`];
+  if (!allowedEmail(body?.email)) return [400, `학번 메일(예: 20231234@${process.env.ALLOWED_DOMAIN || "hallym.ac.kr"})만 쓸 수 있습니다`];
   if (!ethers.isAddress(body?.address ?? "")) return [400, "지갑 주소가 올바르지 않습니다"];
   return null;
 }

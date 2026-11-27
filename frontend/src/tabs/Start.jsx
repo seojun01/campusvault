@@ -19,7 +19,7 @@ export default function Start({ s, account, cred }) {
             <li><a href="https://sepolia-faucet.pk910.de/" target="_blank" rel="noreferrer">PoW 파우셋</a> — 브라우저로 몇 분 채굴해서 받기, 계정 불필요</li>
             <li>메인넷 ETH 잔액을 요구하는 파우셋은 쓰지 마세요. 0.01 ETH면 충분합니다</li>
           </ul>}</li>
-        <li>{done(!!cred)} "발급자·학생 지갑" 탭에서 학교 메일로 <b>학생 증명서</b>를 받는다</li>
+        <li>{done(!!cred)} "발급자·학생 지갑" 탭에서 <b>학번@hallym.ac.kr</b> 메일로 <b>학생 증명서</b>를 받는다</li>
         <li>{done(s.isPayer)} "납부·환불" 탭에서 모의 원화 12,000원을 받고 회비를 낸다</li>
         <li>⬜ "지출 목록" 탭에서 학생회 지출 계획을 보고 <b>이의 제기</b>(공개 대기 중) 또는 <b>찬성·반대 투표</b>(납부자 투표 중)를 한다</li>
       </ol>
