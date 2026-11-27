@@ -54,7 +54,7 @@ export default function Credentials({ c, s, account, cred, setMsg, refresh }) {
       {!isLocal && (
         <section>
           <h2>학생 증명서 받기 (학교 메일 인증)</h2>
-          <p><small>학번 메일(<b>학번@hallym.ac.kr</b>)만 쓸 수 있고, 학번 1개당 1명으로 인정됩니다. 지갑을 바꿔 다시 받아도 한 번만 납부·투표할 수 있습니다.</small></p>
+          <p><small>학교 계정(<b>@hallym.ac.kr</b>)만 쓸 수 있고, 메일 1개당 1명으로 인정됩니다. 지갑을 바꿔 다시 받아도 한 번만 납부·투표할 수 있습니다.</small></p>
           <div className="row">
             <input placeholder="20231234@hallym.ac.kr" value={email} onChange={(x) => setEmail(x.target.value)} size={34} />
             <button className="act" disabled={!account || !email} onClick={requestCode}>인증 코드 받기</button>

@@ -42,11 +42,11 @@ describe("메일 인증 발급 API 로직", () => {
     expect(lib.verifyCode("20230001@hallym.ac.kr", alice.address, "000000", "other", now)).to.equal(code === "000000");
   });
 
-  it("only student-ID school emails are allowed", async () => {
+  it("any hallym.ac.kr account is allowed", async () => {
     expect(lib.allowedEmail("20230000@hallym.ac.kr")).to.equal(true);
-    expect(lib.allowedEmail("a@hallym.ac.kr")).to.equal(false); // 이름 메일·별칭 불가
-    expect(lib.allowedEmail("2023516@hallym.ac.kr")).to.equal(false);
-    expect(lib.allowedEmail("202300007@hallym.ac.kr")).to.equal(false);
+    expect(lib.allowedEmail("prof.kim@hallym.ac.kr")).to.equal(true); // 교수·조교 계정
+    expect(lib.allowedEmail("ta_01@hallym.ac.kr")).to.equal(true);
+    expect(lib.allowedEmail("a@mail.hallym.ac.kr")).to.equal(false);
     expect(lib.allowedEmail("a@gmail.com")).to.equal(false);
     expect(lib.allowedEmail("a@evilhallym.ac.kr")).to.equal(false);
     expect(lib.badInput({ email: "20230000@hallym.ac.kr", address: "0x123" })[0]).to.equal(400);
@@ -69,15 +69,6 @@ describe("메일 인증 발급 API 로직", () => {
     expect(ok.status).to.equal(200);
     expect((await cert.verify(ok.json.credential, ok.json.signature, alice.address))[0]).to.equal(true);
     expect((await call({ email: "x@gmail.com", address: alice.address, code: "123456" })).status).to.equal(400);
-  });
-
-  it("operator allowlist admits listed staff emails only", async () => {
-    process.env.EXTRA_ALLOWED_EMAILS = " Prof.Kim@hallym.ac.kr, ta01@hallym.ac.kr ";
-    expect(lib.allowedEmail("prof.kim@hallym.ac.kr")).to.equal(true);
-    expect(lib.allowedEmail("TA01@hallym.ac.kr")).to.equal(true);
-    expect(lib.allowedEmail("prof.lee@hallym.ac.kr")).to.equal(false);
-    delete process.env.EXTRA_ALLOWED_EMAILS;
-    expect(lib.allowedEmail("prof.kim@hallym.ac.kr")).to.equal(false);
   });
 
   it("plus-addressing is rejected (one mailbox must not yield many studentKeys)", async () => {
