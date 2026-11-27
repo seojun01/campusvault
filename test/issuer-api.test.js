@@ -7,6 +7,7 @@ describe("메일 인증 발급 API 로직", () => {
   const secret = "code-secret";
   before(async () => {
     lib = await import("../frontend/api/_lib.js");
+    process.env.CRED_EXPIRES_AT = String(2n ** 40n); // 앞선 테스트들이 체인 시간을 몇 년 앞으로 돌려 두므로
     [, alice, bob] = await ethers.getSigners();
     school = ethers.Wallet.createRandom();
     cert = await ethers.deployContract("StudentCertificate");

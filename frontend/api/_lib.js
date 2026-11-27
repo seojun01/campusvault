@@ -3,7 +3,8 @@ import crypto from "node:crypto";
 import { ethers } from "ethers";
 
 const BUCKET_SEC = 600; // 코드 유효 단위 10분 (현재·직전 구간 허용 → 최대 20분)
-const EXPIRES_AT = Math.floor(new Date("2027-01-31T00:00:00+09:00").getTime() / 1000);
+// 증명서 만료: 기본 2027-01-31, CRED_EXPIRES_AT(유닉스 초)로 바꿀 수 있다
+const expiresAt = () => Number(process.env.CRED_EXPIRES_AT || Math.floor(new Date("2027-01-31T00:00:00+09:00").getTime() / 1000));
 const TYPES = {
   Credential: [
     { name: "id", type: "uint256" },
@@ -48,7 +49,7 @@ export async function issueCredential({ email, address, schoolKey, studentSecret
     holder: ethers.getAddress(address),
     studentKey: ethers.solidityPackedKeccak256(["string", "string"], [studentSecret, e]),
     isStudent: true,
-    expiresAt: BigInt(EXPIRES_AT),
+    expiresAt: BigInt(expiresAt()),
   };
   const domain = { name: "StudentCertificate", version: "1", chainId: BigInt(chainId), verifyingContract: certAddress };
   const signature = await school.signTypedData(domain, TYPES, credential);
