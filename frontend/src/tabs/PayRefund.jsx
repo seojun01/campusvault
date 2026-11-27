@@ -13,7 +13,7 @@ export default function PayRefund({ c, s, account, run, cred }) {
       <dl>
         <dt>내 토큰 잔액</dt><dd>{won(s.myBalance)}</dd>
         <dt>납부 여부</dt><dd>{s.isPayer ? "납부함" : "미납"}</dd>
-        <dt>내 증명서</dt><dd>{cred ? `보관 중 (번호 ${cred.credential.id})` : "없음 — 발급자·학생 지갑 탭에서 불러오세요"}</dd>
+        <dt>내 증명서</dt><dd>{cred ? `보관 중 (번호 ${cred.credential.id})` : "없음 — '학생 증명서' 탭에서 받으세요"}</dd>
         <dt>환불 가능 기간</dt><dd>{date(s.refundableUntil)}까지 (납부 기간에만 환불)</dd>
         {s.allowLatePayment && <><dt>늦은 납부</dt><dd>시연 배포라 운영 중에도 납부할 수 있습니다</dd></>}
       </dl>

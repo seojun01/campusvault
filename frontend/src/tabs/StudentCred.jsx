@@ -1,33 +1,11 @@
 import React, { useState } from "react";
-import { CRED_TYPES, api, cfg, demoCred, isLocal, saveCred, short, studentKeyOf } from "../chain.js";
+import { api, demoCred, isLocal, saveCred, short } from "../chain.js";
 
-export default function Credentials({ c, s, account, cred, setMsg, refresh }) {
-  const [f, setF] = useState({ holder: "", studentNo: "", id: "", secret: "", days: "365" });
-  const [out, setOut] = useState("");
+export default function StudentCred({ c, account, cred, setMsg, refresh }) {
   const [paste, setPaste] = useState("");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
-  const isSchool = account?.toLowerCase() === s.issuer.toLowerCase();
-  const set = (k) => (x) => setF({ ...f, [k]: x.target.value });
-
-  const issue = async () => {
-    try {
-      const signer = c.StudentCertificate.runner;
-      const credential = {
-        id: f.id, issuer: account, holder: f.holder, studentKey: studentKeyOf(f.secret, f.studentNo), isStudent: true,
-        expiresAt: String(s.now + Number(f.days) * 86400),
-      };
-      const domain = { name: "StudentCertificate", version: "1", chainId: cfg.chainId, verifyingContract: c.StudentCertificate.target };
-      const json = JSON.stringify({ credential, signature: await signer.signTypedData(domain, CRED_TYPES, credential) }, null, 2);
-      setOut(json);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-      a.download = `credential-${f.studentNo || f.id}.json`;
-      a.click();
-    } catch (e) { setMsg({ err: `발급 실패: ${e.shortMessage ?? e.message}` }); }
-  };
-
   /// 증명서가 내 주소 것이고 체인에서 유효할 때만 보관한다.
   const keep = async (obj) => {
     if (!obj || obj.credential.holder.toLowerCase() !== account.toLowerCase()) return setMsg({ err: "내 주소로 발급된 증명서가 아닙니다" });
@@ -74,26 +52,6 @@ export default function Credentials({ c, s, account, cred, setMsg, refresh }) {
         </div>
         <textarea placeholder="또는 증명서 JSON 붙여 넣기" value={paste} onChange={(x) => setPaste(x.target.value)} />
         <button className="act" disabled={!account || !paste} onClick={() => keep(JSON.parse(paste))}>붙여 넣은 증명서 보관</button>
-      </section>
-      <section>
-        <h2>발급자 (학교)</h2>
-        {!isSchool && <p><small>학교 계정(<span className="mono">{short(s.issuer)}</span>)으로 연결해야 서명할 수 있습니다.</small></p>}
-        <div className="row">
-          <input placeholder="학생 지갑 주소" value={f.holder} onChange={set("holder")} size={44} />
-          <input placeholder="학번" value={f.studentNo} onChange={set("studentNo")} size={10} />
-          <input placeholder="증명서 번호" value={f.id} onChange={set("id")} size={8} />
-          <input placeholder="학교 비밀값" type="password" value={f.secret} onChange={set("secret")} />
-          <input placeholder="유효 일수" value={f.days} onChange={set("days")} size={5} />
-          <button className="act" disabled={!isSchool} onClick={issue}>서명·발급 (JSON 다운로드)</button>
-        </div>
-        <div className="row">
-          <input placeholder="폐기할 증명서 번호" id="rv" size={10} />
-          <button className="act" disabled={!isSchool}
-            onClick={() => c.StudentCertificate.revoke(document.getElementById("rv").value).then((t) => t.wait()).then(refresh, (e) => setMsg({ err: e.shortMessage }))}>
-            폐기 (휴학·졸업)
-          </button>
-        </div>
-        {out && <textarea readOnly value={out} />}
       </section>
     </>
   );

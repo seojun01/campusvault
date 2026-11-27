@@ -39,7 +39,7 @@ export default function ExecPanel({ c, s, account, run }) {
         </div>
         <small>구간(소액·중액·고액)은 금액과 누적 한도로 컨트랙트가 정합니다.</small>
       </section>
-      <section>
+      {(isPres || isVp) && <section>
         <h2>재정국장·실무진</h2>
         <p>재정국장: <span className="mono">{short(s.treasurer)}</span> {s.pendingTreasurer !== ethers.ZeroAddress && `(확인 대기: ${short(s.pendingTreasurer)})`}</p>
         <div className="row">
@@ -53,8 +53,8 @@ export default function ExecPanel({ c, s, account, run }) {
             onClick={() => run("재정국장 확인", () => v.confirmTreasurer())}>재정국장 확인 (부회장)</button>
         </div>
         <textarea placeholder="대상의 증명서 JSON (시연 계정이면 비워 두세요)" value={pasted} onChange={(x) => setPasted(x.target.value)} />
-      </section>
-      <section>
+      </section>}
+      {s.isExec && <section>
         <h2>영수증·해산</h2>
         <div className="row">
           <input value={rid} onChange={(x) => setRid(x.target.value)} size={4} />
@@ -69,7 +69,7 @@ export default function ExecPanel({ c, s, account, run }) {
             잔여금 이전 (청구 기한 후)
           </button>
         </div>
-      </section>
+      </section>}
     </>
   );
 }

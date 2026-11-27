@@ -6,11 +6,19 @@ import PayRefund from "./tabs/PayRefund.jsx";
 import Proposals from "./tabs/Proposals.jsx";
 import Election from "./tabs/Election.jsx";
 import ExecPanel from "./tabs/ExecPanel.jsx";
-import Credentials from "./tabs/Credentials.jsx";
+import StudentCred from "./tabs/StudentCred.jsx";
+import Issuer from "./tabs/Issuer.jsx";
 
+/// 역할별로 보이는 탭. 역할은 체인에서 읽은 주소로 정한다 (화면에서 숨길 뿐, 권한 검사는 컨트랙트가 한다)
 const TABS = [
-  ["시작하기", Start], ["금고 대시보드", Dashboard], ["납부·환불", PayRefund], ["지출 목록", Proposals],
-  ["선거", Election], ["집행부 패널", ExecPanel], ["발급자·학생 지갑", Credentials],
+  ["시작하기", Start, (r) => r.student],
+  ["금고 대시보드", Dashboard, () => true],
+  ["지출 목록", Proposals, (r) => r.student || r.exec || r.staff || r.auditor],
+  ["납부·환불", PayRefund, (r) => r.student],
+  ["선거", Election, (r) => r.student || r.exec || r.staff],
+  ["학생 증명서", StudentCred, (r) => r.student],
+  ["집행부 패널", ExecPanel, (r) => r.exec || r.staff],
+  ["발급 기관", Issuer, (r) => r.school],
 ];
 
 /// 화면 전체가 쓰는 체인 상태 한 묶음. 트랜잭션마다 다시 읽는다.
@@ -28,9 +36,17 @@ async function snapshot(c, account) {
       ethBalance(account)])
     : [false, false, false, 0n, false, 0n];
   const roles = [];
+  const a = account?.toLowerCase();
+  const role = {
+    exec: !!a && [president, vicePresident, treasurer].some((x) => x.toLowerCase() === a),
+    staff: me[1],
+    school: !!a && a === issuer.toLowerCase(),
+    auditor: !!a && a === auditor.toLowerCase(),
+  };
+  // 집행부·실무진·기관(학교·감사)이 아니면 학생 화면 (당선 전 회장 후보도 여기)
+  role.student = !(role.exec || role.staff || role.school || role.auditor);
   if (!account) roles.push("읽기 전용");
   else {
-    const a = account.toLowerCase();
     if (a === president.toLowerCase()) roles.push("회장");
     if (a === vicePresident.toLowerCase()) roles.push("부회장");
     if (a === treasurer.toLowerCase()) roles.push("재정국장");
@@ -43,12 +59,12 @@ async function snapshot(c, account) {
   return {
     now, phase: Number(phase), balance, payerCount, totalRaised, refundableUntil, termEnd, president, vicePresident,
     treasurer, pendingTreasurer, auditor, owner, issuer, dissolved, claimDeadline, dissolveShare, allowLatePayment,
-    isExec: me[0], isStaff: me[1], isPayer: me[2], myBalance: me[3], claimed: me[4], eth: me[5], roles,
+    role, isExec: me[0], isStaff: me[1], isPayer: me[2], myBalance: me[3], claimed: me[4], eth: me[5], roles,
   };
 }
 
 export default function App() {
-  const [tab, setTab] = useState(0);
+  const [tabName, setTabName] = useState(null);
   const [conn, setConn] = useState(null);
   const [s, setS] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -91,7 +107,9 @@ export default function App() {
     refresh();
   };
 
-  const Tab = TABS[tab][1];
+  const visible = s ? TABS.filter(([, , show]) => show(s.role)) : [];
+  const current = visible.find(([n]) => n === tabName) ?? visible[0]; // 계정을 바꿔 탭이 사라지면 첫 탭으로
+  const Tab = current?.[1];
   const ctx = { c, s, account: conn?.account, run, refresh, cred: loadCred(conn?.account), setMsg };
   return (
     <>
@@ -103,8 +121,8 @@ export default function App() {
         </div>
       </header>
       <nav>
-        {TABS.map(([name], i) => (
-          <button key={name} className={i === tab ? "on" : ""} onClick={() => setTab(i)}>{name}</button>
+        {visible.map(([name]) => (
+          <button key={name} className={name === current?.[0] ? "on" : ""} onClick={() => setTabName(name)}>{name}</button>
         ))}
       </nav>
       <main>
@@ -117,7 +135,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {s ? <Tab {...ctx} key={tick} /> : <p>체인 읽는 중…{isLocal && " (로컬 노드가 켜져 있어야 합니다)"}</p>}
+        {s && Tab ? <Tab {...ctx} key={tick} /> : <p>체인 읽는 중…{isLocal && " (로컬 노드가 켜져 있어야 합니다)"}</p>}
       </main>
     </>
   );

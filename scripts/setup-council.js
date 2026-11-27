@@ -107,7 +107,7 @@ async function main() {
       `회장 후보 등록을 기다립니다 (${Math.round(reg / 60)}분 안에):`,
       `   1) 다른 터미널: cd frontend && VITE_CHAIN_ID=${chainId} npm run dev → http://localhost:5173`,
       `   2) MetaMask ${president.address} 계정, ${local ? "Hardhat Local" : "Sepolia"} 네트워크로 연결`,
-      `   3) "발급자·학생 지갑" 탭 → 파일 불러오기: ${file}`,
+      `   3) "학생 증명서" 탭 → 파일 불러오기: ${file}`,
       `   4) "선거" 탭 → 러닝메이트 주소 ${ops.vicePresident.address} 입력 → "회장 후보 등록"`,
     ].join("\n"));
   } else {
