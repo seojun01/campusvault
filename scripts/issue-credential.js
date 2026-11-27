@@ -1,5 +1,5 @@
 // 학교가 학생 증명서(EIP-712)를 서명해 JSON으로 발급한다. 학생은 이 파일을 보관했다가 제출한다.
-// 환경변수: SCHOOL_PRIVATE_KEY, STUDENT_SECRET(studentKey용 학교 비밀값), CERT_ADDRESS, CHAIN_ID(기본 31337)
+// 환경변수: SCHOOL_KEY, STUDENT_SECRET(studentKey용 학교 비밀값), CERT_ADDRESS, CHAIN_ID(기본 31337)
 // 실행: node scripts/issue-credential.js --holder 0x.. --studentNo 20230000 --id 1 [--days 365]
 const { ethers } = require("ethers");
 const { signCredential, studentKeyOf } = require("./lib/credential");
@@ -17,7 +17,7 @@ function env(name, fallback) {
 }
 
 async function main() {
-  const school = new ethers.Wallet(env("SCHOOL_PRIVATE_KEY"));
+  const school = new ethers.Wallet(env("SCHOOL_KEY"));
   const holder = ethers.getAddress(arg("holder"));
   const days = Number(arg("days", "365"));
   const { cred, sig } = await signCredential(school, env("CERT_ADDRESS"), BigInt(env("CHAIN_ID", "31337")), {
