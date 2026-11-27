@@ -28,7 +28,7 @@ async function deployElection(minVotes = 1) {
 
 async function register(e, pres, vp) {
   const id = (await e.teamCount()) + 1n;
-  await e.connect(pres.signer).registerCandidate(pres.cred, pres.sig);
+  await e.connect(pres.signer).registerCandidate(pres.cred, pres.sig, vp.signer.address);
   await e.connect(vp.signer).joinTeam(id, vp.cred, vp.sig);
   return id;
 }
@@ -128,7 +128,7 @@ describe("Election", () => {
   it("no complete team → false; finalize only after reveal and once", async () => {
     const c = await loadFixture(deployElection);
     const [a, v] = await Promise.all([4, 6].map(c.student));
-    await c.election.connect(a.signer).registerCandidate(a.cred, a.sig); // 부회장 없음
+    await c.election.connect(a.signer).registerCandidate(a.cred, a.sig, c.s[12].address); // 부회장 없음
     await expect(c.election.finalize()).to.be.reverted;
     await castVotes(c.election, [v], [1n]);
     await expect(c.election.finalize()).to.emit(c.election, "ElectionFinalized").withArgs(0, false);
@@ -138,13 +138,13 @@ describe("Election", () => {
   it("joinTeam with someone else's credential reverts; third member reverts; same student in two teams reverts", async () => {
     const c = await loadFixture(deployElection);
     const [a, b, d, e] = await Promise.all([4, 5, 6, 7].map(c.student));
-    await c.election.connect(a.signer).registerCandidate(a.cred, a.sig);
+    await c.election.connect(a.signer).registerCandidate(a.cred, a.sig, b.signer.address);
     await expect(c.election.connect(d.signer).joinTeam(1, b.cred, b.sig)).to.be.reverted;
     await c.election.connect(b.signer).joinTeam(1, b.cred, b.sig);
     await expect(c.election.connect(d.signer).joinTeam(1, d.cred, d.sig)).to.be.reverted;
-    await expect(c.election.connect(b.signer).registerCandidate(b.cred, b.sig)).to.be.reverted;
+    await expect(c.election.connect(b.signer).registerCandidate(b.cred, b.sig, c.s[12].address)).to.be.reverted;
     await time.increase(DAY);
-    await expect(c.election.connect(e.signer).registerCandidate(e.cred, e.sig)).to.be.reverted; // 등록 기간 끝
+    await expect(c.election.connect(e.signer).registerCandidate(e.cred, e.sig, c.s[12].address)).to.be.reverted; // 등록 기간 끝
   });
 
   it("re-election: new Election via setElection while Pending grants", async () => {

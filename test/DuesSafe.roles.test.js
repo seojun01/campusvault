@@ -29,7 +29,7 @@ describe("DuesSafe: roles, phases, pay, refund", () => {
     await vault.setElection(other.address);
     await vault.setElection(other.address); // 재선거 교체 허용 (Pending)
     const ref = { issuer: owner.address, id: 1, expiresAt: 2n ** 60n };
-    const end = (await time.latest()) + DAY;
+    const end = (await time.latest()) + 365 * DAY;
     await expect(vault.grantExecutive(p.address, v.address, ref, ref, end)).to.be.reverted;
     await expect(vault.connect(other).grantExecutive(p.address, v.address, ref, ref, end))
       .to.emit(vault, "ExecutiveGranted");

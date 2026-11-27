@@ -25,7 +25,7 @@ describe("통합", () => {
     const pres = { signer: s[4], ...(await issue(s[4].address, 4)) };
     const vp = { signer: s[5], ...(await issue(s[5].address, 5)) };
     const voter = { signer: s[6], ...(await issue(s[6].address, 6)) };
-    await e.connect(pres.signer).registerCandidate(pres.cred, pres.sig);
+    await e.connect(pres.signer).registerCandidate(pres.cred, pres.sig, vp.signer.address);
     await e.connect(vp.signer).joinTeam(1, vp.cred, vp.sig);
     await time.increase(DAY);
     await e.connect(voter.signer).commitVote(commitOf(1, ethers.id("s"), voter.signer.address), voter.cred, voter.sig);
@@ -59,7 +59,7 @@ describe("통합", () => {
     const { s, e, issue } = await world();
     const pres = { signer: s[4], ...(await issue(s[4].address, 4)) };
     const vp = { signer: s[5], ...(await issue(s[5].address, 5)) };
-    await e.connect(pres.signer).registerCandidate(pres.cred, pres.sig);
+    await e.connect(pres.signer).registerCandidate(pres.cred, pres.sig, vp.signer.address);
     await e.connect(vp.signer).joinTeam(1, vp.cred, vp.sig);
     const w1 = await newWallet();
     const w2 = await newWallet();

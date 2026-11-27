@@ -96,9 +96,9 @@ describe("기획서 Ⅲ장 시나리오", () => {
 
     it("정상: 후보 팀 2개, 학생 3명이 commit·reveal 후 finalize() → 당선된 회장·부회장이 DuesSafe 권한 획득", async () => {
       const { vault, e, st } = await loadFixture(electionFixture);
-      await e.connect(st[0].signer).registerCandidate(st[0].cred, st[0].sig);
+      await e.connect(st[0].signer).registerCandidate(st[0].cred, st[0].sig, st[1].signer.address);
       await e.connect(st[1].signer).joinTeam(1, st[1].cred, st[1].sig);
-      await e.connect(st[2].signer).registerCandidate(st[2].cred, st[2].sig);
+      await e.connect(st[2].signer).registerCandidate(st[2].cred, st[2].sig, st[3].signer.address);
       await e.connect(st[3].signer).joinTeam(2, st[3].cred, st[3].sig);
       const voters = st.slice(4);
       const choices = [1n, 1n, 2n];

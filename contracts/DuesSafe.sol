@@ -97,6 +97,7 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     event Proposed(uint256 id, address proposer, address to, uint256 amount, Tier tier);
     event Approved(uint256 id, address approver);
     event Executed(uint256 id);
+    event Cancelled(uint256 id);
     event Challenged(uint256 id, address payer);
     event Voted(uint256 id, address voter, bool support);
     event Resolved(uint256 id, bool passed);
@@ -115,6 +116,10 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     constructor(IERC20 token_, StudentCertificate cert_, address auditor_, address residualRecipient_)
         Ownable(msg.sender)
     {
+        if (
+            address(token_) == address(0) || address(cert_) == address(0) || auditor_ == address(0)
+                || residualRecipient_ == address(0)
+        ) revert InvalidInput();
         token = token_;
         cert = cert_;
         auditor = auditor_;
@@ -152,7 +157,8 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     ) external inPhase(Phase.Pending) {
         if (msg.sender != (election == address(0) ? owner() : election)) revert NotAllowed();
         if (president_ == address(0) || vicePresident_ == address(0) || president_ == vicePresident_) revert InvalidInput();
-        if (termEnd_ <= block.timestamp) revert InvalidInput();
+        if (president_ == auditor || vicePresident_ == auditor) revert InvalidInput(); // 감사는 겸직 불가
+        if (termEnd_ <= block.timestamp + REFUND_PERIOD) revert InvalidInput(); // 운영 기간이 있어야 한다
         president = president_;
         vicePresident = vicePresident_;
         _execRef[president_] = presRef;
@@ -164,7 +170,7 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     }
 
     function appointTreasurer(address t, Credential calldata cred, bytes calldata sig) external {
-        if (msg.sender != president || t == president || t == vicePresident) revert NotAllowed();
+        if (msg.sender != president || t == president || t == vicePresident || t == auditor) revert NotAllowed();
         _execRef[t] = _checkCred(cred, sig, t);
         pendingTreasurer = t;
     }
@@ -277,10 +283,13 @@ contract DuesSafe is Ownable, ReentrancyGuard {
 
     function approveProposal(uint256 id) external inPhase(Phase.Operating) {
         Proposal storage p = _proposals[id];
-        if (!isExecutive(msg.sender) || p.status != Status.Proposed || _approved[id][msg.sender]) revert NotAllowed();
+        Status st = p.status;
+        if (!isExecutive(msg.sender) || _approved[id][msg.sender]) revert NotAllowed();
+        // 승인 기준을 넘긴 뒤에도 승인을 보탤 수 있다: 승인자가 폐기되면 남은 집행부원이 채운다
+        if (st == Status.Frozen || st == Status.Executed || st == Status.Rejected) revert WrongPhase();
         _approved[id][msg.sender] = true;
         emit Approved(id, msg.sender);
-        if (_validApprovals(id) < _required()) return;
+        if (st != Status.Proposed || _validApprovals(id) < _required()) return;
         if (p.tier == Tier.Small) {
             p.status = Status.Approved;
         } else if (p.tier == Tier.Medium) {
@@ -302,6 +311,15 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         p.executedAt = uint64(block.timestamp);
         token.safeTransfer(p.to, p.amount);
         emit Executed(id);
+    }
+
+    /// 제안자 본인이나 집행부가 집행 전 제안을 거둔다. 누적 한도에서도 빠진다.
+    function cancel(uint256 id) external {
+        Proposal storage p = _proposals[id];
+        if (msg.sender != p.proposer && !isExecutive(msg.sender)) revert NotAllowed();
+        if (p.status == Status.Executed || p.status == Status.Rejected) revert WrongPhase();
+        p.status = Status.Rejected;
+        emit Cancelled(id);
     }
 
     /// 납부자가 대기 중인 중액 제안에 이의를 낸다. 납부자 10%(올림)가 모이면 그 시점부터 3일 투표.

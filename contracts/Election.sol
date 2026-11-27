@@ -9,6 +9,7 @@ contract Election {
     struct Team {
         address president;
         address vicePresident;
+        address runningMate; // 회장 후보가 지명한 부회장 후보만 합류할 수 있다
         CredRef presRef;
         CredRef vpRef;
     }
@@ -50,6 +51,7 @@ contract Election {
         uint64 termLength_
     ) {
         if (!(block.timestamp < registerEnd_ && registerEnd_ < commitEnd_ && commitEnd_ < revealEnd_)) revert WrongPhase();
+        if (termLength_ <= safe_.REFUND_PERIOD()) revert WrongPhase(); // 임기가 환불 기간보다 길어야 운영 기간이 생긴다
         cert = cert_;
         safe = safe_;
         minVotes = minVotes_;
@@ -63,7 +65,8 @@ contract Election {
         return _teams.length;
     }
 
-    function getTeam(uint256 teamId) external view returns (Team memory) {
+    /// 기획서 표의 조회 함수 이름(candidates)을 따른다.
+    function candidates(uint256 teamId) external view returns (Team memory) {
         return _teams[teamId - 1];
     }
 
@@ -73,9 +76,14 @@ contract Election {
 
     // ───────── 후보 등록 ─────────
 
-    function registerCandidate(Credential calldata cred, bytes calldata sig) external returns (uint256 teamId) {
+    function registerCandidate(Credential calldata cred, bytes calldata sig, address runningMate)
+        external
+        returns (uint256 teamId)
+    {
         if (block.timestamp >= registerEnd) revert WrongPhase();
+        if (runningMate == address(0) || runningMate == msg.sender) revert NotAllowed();
         Team storage t = _teams.push();
+        t.runningMate = runningMate;
         t.president = msg.sender;
         t.presRef = _candidate(cred, sig);
         teamId = _teams.length;
@@ -85,7 +93,7 @@ contract Election {
     function joinTeam(uint256 teamId, Credential calldata cred, bytes calldata sig) external {
         if (block.timestamp >= registerEnd) revert WrongPhase();
         Team storage t = _teams[teamId - 1];
-        if (t.vicePresident != address(0) || t.president == msg.sender) revert NotAllowed();
+        if (t.vicePresident != address(0) || msg.sender != t.runningMate) revert NotAllowed();
         t.vicePresident = msg.sender;
         t.vpRef = _candidate(cred, sig);
         emit CandidateRegistered(teamId, msg.sender);
