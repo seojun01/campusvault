@@ -69,6 +69,8 @@ export default function App() {
 
   /// 트랜잭션 한 건(또는 여러 건)을 보내고 결과를 알린 뒤 화면을 새로 읽는다.
   const run = async (label, fn) => {
+    // 가스비가 없으면 MetaMask가 수수료 경고만 띄우므로 미리 막는다
+    if (conn?.account && s?.eth === 0n) return setMsg({ err: `${label}: 먼저 "로컬 테스트 ETH 받기"를 누르세요` });
     setMsg({ ok: `${label} 진행 중…` });
     try {
       for (const tx of [].concat(await fn())) await tx?.wait?.();
