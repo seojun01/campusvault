@@ -6,3 +6,6 @@ coverage
 .env
 .superpowers
 frontend/dist
+.env*
+!.env.example
+.vercel

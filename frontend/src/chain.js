@@ -17,11 +17,19 @@ export function contractsFor(runner) {
 }
 
 /// MetaMask가 있으면 연결하고 로컬 체인으로 전환, 없으면 읽기 전용.
+const readOnly = (error) => ({ provider: new ethers.JsonRpcProvider(RPC), signer: null, account: null, error });
+
+/// 지갑 연결에 실패해도(거절·네트워크 전환 실패) 읽기 전용으로 화면은 보여 준다.
 export async function connect() {
-  if (!window.ethereum) {
-    const provider = new ethers.JsonRpcProvider(RPC);
-    return { provider, signer: null, account: null };
+  if (!window.ethereum) return readOnly(null);
+  try {
+    return await connectWallet();
+  } catch (e) {
+    return readOnly(e.message ?? String(e));
   }
+}
+
+async function connectWallet() {
   const chainHex = "0x" + CHAIN_ID.toString(16);
   try {
     await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chainHex }] });

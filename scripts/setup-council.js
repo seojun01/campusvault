@@ -3,7 +3,7 @@
 const { ethers, network } = require("hardhat");
 const { deployAll, DEMO, SPEC } = require("./deploy");
 const { signCredential } = require("./lib/credential");
-const { opsWallets } = require("./lib/ops");
+const { opsWallets, seedPayers } = require("./lib/ops");
 
 const env = (k, d) => {
   const v = process.env[k] ?? d;
@@ -15,11 +15,16 @@ const wait = async (tx) => (await tx).wait();
 
 async function untilTime(t) {
   for (;;) {
-    const now = (await ethers.provider.getBlock("latest")).timestamp;
-    if (now >= t) return;
-    process.stdout.write(`\r  다음 단계까지 ${t - now}초…   `);
-    await sleep(Math.min(15, t - now) * 1000);
-    if (network.name === "localhost" || network.name === "hardhat") await network.provider.send("evm_mine");
+    try {
+      const now = (await ethers.provider.getBlock("latest")).timestamp;
+      if (now >= t) return;
+      process.stdout.write(`\r  다음 단계까지 ${t - now}초…   `);
+      await sleep(Math.min(15, t - now) * 1000);
+      if (network.name === "localhost" || network.name === "hardhat") await network.provider.send("evm_mine");
+    } catch (e) {
+      console.log(`\n  RPC 오류, 15초 뒤 다시 시도: ${e.shortMessage ?? e.message}`); // 공개 RPC 일시 오류로 35분을 날리지 않게
+      await sleep(15000);
+    }
   }
 }
 
@@ -30,6 +35,7 @@ async function main() {
   const president = new ethers.Wallet(env("PRESIDENT_KEY"), provider);
   const ops = opsWallets(provider);
   const step = Number(env("ELECTION_STEP_SEC", "600"));
+  const seeds = seedPayers(provider, Number(env("SEED_PAYERS", "10")));
   const termEnd = Math.floor(new Date(env("TERM_END", "2026-12-31T23:59:00+09:00")).getTime() / 1000);
   const chainId = (await provider.getNetwork()).chainId;
   const local = chainId === 31337n;
@@ -37,9 +43,13 @@ async function main() {
   console.log(`네트워크 ${network.name} (${chainId}), 배포자 ${deployer.address}`);
   console.log(`회장 ${president.address}, 부회장 ${ops.vicePresident.address}, 재정국장 ${ops.treasurer.address}, 감사 ${ops.auditor.address}`);
 
-  // 1. 가스비 분배 (Sepolia ETH, 실제 가치 없음). 이미 있으면 건너뛴다
-  const need = ethers.parseEther(local ? "1" : "0.005");
-  for (const w of [school, president, ...Object.values(ops)]) {
+  // 1. 가스비 분배 (Sepolia ETH, 실제 가치 없음). 이미 있으면 건너뛴다. 학교 지갑은 서명만 해서 필요 없다
+  const need = ethers.parseEther(local ? "1" : "0.003");
+  const minDeployer = ethers.parseEther("0.06");
+  if (!local && (await provider.getBalance(deployer.address)) < minDeployer) {
+    throw new Error(`배포 지갑 Sepolia ETH 부족: 0.06 이상 필요 (${deployer.address})`);
+  }
+  for (const w of [president, ...Object.values(ops), ...seeds]) {
     if ((await provider.getBalance(w.address)) < need) await wait(deployer.sendTransaction({ to: w.address, value: need }));
   }
 
@@ -88,6 +98,18 @@ async function main() {
   const v = c.DuesSafe;
   await wait(v.connect(president).appointTreasurer(ops.treasurer.address, ...(await credFor(ops.treasurer, "treasurer"))));
   await wait(v.connect(ops.vicePresident).confirmTreasurer());
+
+  // 6. 시드 납부자: 아침 제안 시점의 잔액·구간 기준. 투표는 하지 않는다 (수강생 몫)
+  const fee = await v.FEE();
+  for (const [i, w] of seeds.entries()) {
+    await wait(c.MockKRW.connect(w).mint(w.address, fee));
+    await wait(c.MockKRW.connect(w).approve(v.target, fee));
+    await wait(v.connect(w).pay(...(await credFor(w, `seed${i}`))));
+  }
+  const total = await v.totalRaised();
+  console.log(`\n시드 납부자 ${seeds.length}명, 모금 총액 ${total}원(모의)`);
+  console.log(`  아침 제안 기준: 소액 ≤ ${total / 20n}원(3만 원 이하), 고액 ≥ ${total / 5n}원, 그 사이 중액`);
+  console.log(`  소액+중액 합계가 ${total / 5n}원을 넘으면 이후 제안은 고액으로 올라갑니다`);
 
   console.log(`\n완료: 회장 ${await v.president()}, 재정국장 ${await v.treasurer()}`);
   console.log(`환불 기간 끝 ${new Date(Number(await v.refundableUntil()) * 1000).toLocaleString("ko-KR")} 이후 운영 단계`);

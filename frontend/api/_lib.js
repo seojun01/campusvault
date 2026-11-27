@@ -20,18 +20,26 @@ export const normEmail = (e) => String(e ?? "").trim().toLowerCase();
 
 export function allowedEmail(email, domain = process.env.ALLOWED_DOMAIN || "hallym.ac.kr") {
   const e = normEmail(email);
-  return /^[a-z0-9._%+-]+@[a-z0-9.-]+$/.test(e) && e.endsWith(`@${domain.toLowerCase()}`);
+  // "+" 별칭(a+1@)은 같은 메일함으로 가서 한 사람이 studentKey를 여러 개 받게 되므로 거부한다
+  return /^[a-z0-9._-]+@[a-z0-9.-]+$/.test(e) && e.endsWith(`@${domain.toLowerCase()}`);
 }
 
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/// 10자 base32(50비트) 코드. 시도 횟수 제한이 없으므로 6자리 숫자처럼 대입으로 맞힐 수 없게 길게 한다.
 export function codeFor(email, address, bucket, secret) {
   const mac = crypto.createHmac("sha256", secret).update(`${normEmail(email)}|${address.toLowerCase()}|${bucket}`).digest();
-  return String(mac.readUInt32BE(0) % 1_000_000).padStart(6, "0");
+  let bits = 0n;
+  for (const byte of mac.subarray(0, 7)) bits = (bits << 8n) | BigInt(byte);
+  let out = "";
+  for (let i = 0; i < 10; i++) out += B32[Number((bits >> BigInt(5 * i)) & 31n)];
+  return out;
 }
 
 export function verifyCode(email, address, code, secret, nowMs = Date.now()) {
   const b = Math.floor(nowMs / 1000 / BUCKET_SEC);
-  const c = String(code ?? "").trim();
-  if (!/^[0-9]{6}$/.test(c)) return false; // 길이가 다르면 timingSafeEqual이 예외를 던진다
+  const c = String(code ?? "").trim().toUpperCase();
+  if (!/^[A-Z2-7]{10}$/.test(c)) return false; // 길이가 다르면 timingSafeEqual이 예외를 던진다
   const given = Buffer.from(c);
   return [b, b - 1].some((x) => crypto.timingSafeEqual(Buffer.from(codeFor(email, address, x, secret)), given));
 }

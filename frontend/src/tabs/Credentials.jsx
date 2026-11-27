@@ -60,8 +60,8 @@ export default function Credentials({ c, s, account, cred, setMsg, refresh }) {
             <button className="act" disabled={!account || !email} onClick={requestCode}>인증 코드 받기</button>
           </div>
           <div className="row">
-            <input placeholder="6자리 코드" value={code} onChange={(x) => setCode(x.target.value)} size={10} />
-            <button className="act" disabled={!account || !sent || code.length !== 6} onClick={issueByMail}>증명서 발급</button>
+            <input placeholder="메일로 받은 10자리 코드" value={code} onChange={(x) => setCode(x.target.value)} size={14} />
+            <button className="act" disabled={!account || !sent || code.trim().length !== 10} onClick={issueByMail}>증명서 발급</button>
           </div>
         </section>
       )}

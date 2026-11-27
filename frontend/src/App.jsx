@@ -57,12 +57,19 @@ export default function App() {
   const c = conn && contractsFor(conn.signer ?? conn.provider);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
 
-  useEffect(() => { connect().then(setConn).catch((e) => setMsg({ err: reason(e) })); }, []);
+  useEffect(() => {
+    connect().then((c) => { setConn(c); if (c.error) setMsg({ err: `지갑 연결 실패: ${c.error} (읽기 전용으로 보는 중)` }); });
+  }, []);
   useEffect(() => {
     if (!window.ethereum) return;
     const reload = () => connect().then(setConn);
+    const reloadPage = () => location.reload(); // 네트워크를 바꾸면 처음부터 다시 연결
     window.ethereum.on("accountsChanged", reload);
-    return () => window.ethereum.removeListener("accountsChanged", reload);
+    window.ethereum.on("chainChanged", reloadPage);
+    return () => {
+      window.ethereum.removeListener("accountsChanged", reload);
+      window.ethereum.removeListener("chainChanged", reloadPage);
+    };
   }, []);
   useEffect(() => {
     if (c) snapshot(c, conn.account).then(setS).catch((e) => setMsg({ err: reason(e) }));
@@ -110,7 +117,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {s ? <Tab {...ctx} key={tick} /> : <p>체인 읽는 중… (로컬 노드가 켜져 있어야 합니다)</p>}
+        {s ? <Tab {...ctx} key={tick} /> : <p>체인 읽는 중…{isLocal && " (로컬 노드가 켜져 있어야 합니다)"}</p>}
       </main>
     </>
   );

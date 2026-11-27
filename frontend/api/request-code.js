@@ -13,11 +13,12 @@ export default async function handler(req, res) {
     await mail.sendMail({
       from: `CampusVault 시연 <${env("GMAIL_USER")}>`,
       to: normEmail(email),
-      subject: `[CampusVault] 인증 코드 ${code}`,
-      text: `CampusVault 학생 증명서 인증 코드: ${code}\n\n지갑 ${address}\n코드는 약 10~20분 동안 유효합니다.\n이 시연은 Sepolia 테스트넷과 모의 원화만 쓰며 실제 돈과 무관합니다.`,
+      subject: "[CampusVault] 학생 증명서 인증 코드",
+      text: `CampusVault 학생 증명서 인증 코드 (복사해서 붙여 넣으세요): ${code}\n\n지갑 ${address}\n코드는 약 10~20분 동안 유효합니다.\n이 시연은 Sepolia 테스트넷과 모의 원화만 쓰며 실제 돈과 무관합니다.`,
     });
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ error: `메일 발송 실패: ${e.message}` });
+    console.error(e);
+    res.status(500).json({ error: "메일 발송 실패. 잠시 후 다시 시도하거나 운영자에게 알려 주세요" });
   }
 }

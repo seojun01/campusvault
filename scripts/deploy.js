@@ -23,8 +23,10 @@ async function deployAll({
   }
   const startBlock = await ethers.provider.getBlockNumber();
   const cert = await ethers.deployContract("StudentCertificate");
+  await cert.waitForDeployment(); // 공개 RPC는 배포 확정 전 가스 추정이 틀릴 수 있다
   await (await cert.registerIssuer(school, "Hallym University (demo)")).wait();
   const token = await ethers.deployContract("MockKRW", ["Mock KRW", "mKRW"]);
+  await token.waitForDeployment();
   const vault = await ethers.deployContract("DuesSafe", [token.target, cert.target, auditor, residual, durations, late]);
   await vault.waitForDeployment();
   const now = (await ethers.provider.getBlock("latest")).timestamp;

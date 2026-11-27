@@ -6,7 +6,8 @@ export default function Dashboard({ c, s }) {
   useEffect(() => {
     // 이벤트 로그가 곧 공개 장부다
     Promise.all([c.DuesSafe.queryFilter("*", cfg.deployBlock ?? 0), c.Election.queryFilter("*", cfg.deployBlock ?? 0)]).then(([a, b]) =>
-      setLogs([...a, ...b].sort((x, y) => x.blockNumber - y.blockNumber || x.index - y.index).reverse()));
+      setLogs([...a, ...b].sort((x, y) => x.blockNumber - y.blockNumber || x.index - y.index).reverse()))
+      .catch(() => setLogs(null)); // 공개 RPC가 조회를 거절해도 나머지 화면은 그대로
   }, [c]);
   const fmt = (l) => (l.args ? l.args.map((x) => (typeof x === "string" && x.startsWith("0x") && x.length === 42 ? short(x) : String(x))).join(", ") : "");
   return (
@@ -27,10 +28,11 @@ export default function Dashboard({ c, s }) {
       </section>
       <section>
         <h2>이력 (이벤트 로그)</h2>
+        {logs === null && <p><small>이력을 불러오지 못했습니다 (RPC 조회 제한). 새로고침해 보세요.</small></p>}
         <table>
           <thead><tr><th>블록</th><th>컨트랙트</th><th>이벤트</th><th>내용</th></tr></thead>
           <tbody>
-            {logs.map((l) => (
+            {(logs ?? []).map((l) => (
               <tr key={`${l.blockNumber}-${l.index}`}>
                 <td>{l.blockNumber}</td>
                 <td>{l.address === c.DuesSafe.target ? "금고" : "선거"}</td>

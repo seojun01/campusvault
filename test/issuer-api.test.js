@@ -60,10 +60,22 @@ describe("메일 인증 발급 API 로직", () => {
     };
     const email = "kim@hallym.ac.kr";
     expect((await call({ email, address: alice.address, code: "12" })).status).to.equal(401);
+    expect((await call({ email, address: alice.address, code: "123456" })).status).to.equal(401);
     expect((await call({ email, address: alice.address, code: "１２３４５６" })).status).to.equal(401);
     const ok = await call({ email, address: alice.address, code: lib.codeFor(email, alice.address, lib.currentBucket(), secret) });
     expect(ok.status).to.equal(200);
     expect((await cert.verify(ok.json.credential, ok.json.signature, alice.address))[0]).to.equal(true);
     expect((await call({ email: "x@gmail.com", address: alice.address, code: "123456" })).status).to.equal(400);
+  });
+
+  it("plus-addressing is rejected (one mailbox must not yield many studentKeys)", async () => {
+    expect(lib.allowedEmail("kim+1@hallym.ac.kr")).to.equal(false);
+    expect(lib.allowedEmail("kim.lee_2@hallym.ac.kr")).to.equal(true);
+  });
+
+  it("code is 10 base32 chars (not brute-forceable like 6 digits)", async () => {
+    const code = lib.codeFor("kim@hallym.ac.kr", alice.address, 1, secret);
+    expect(code).to.match(/^[A-Z2-7]{10}$/);
+    expect(lib.verifyCode("kim@hallym.ac.kr", alice.address, ` ${code.toLowerCase()} `, secret, 1 * 600_000)).to.equal(true);
   });
 });
