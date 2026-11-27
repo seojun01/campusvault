@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { connect, contractsFor, ethBalance, faucet, isLocal, reason, short, loadCred } from "./chain.js";
+import { connect, contractsFor, credArgs, ethBalance, faucet, isLocal, reason, short, loadCred } from "./chain.js";
 import Start from "./tabs/Start.jsx";
 import Dashboard from "./tabs/Dashboard.jsx";
 import PayRefund from "./tabs/PayRefund.jsx";
@@ -32,10 +32,13 @@ async function snapshot(c, account) {
     v.treasurer(), v.pendingTreasurer(), v.auditor(), v.owner(), c.StudentCertificate.issuer(), v.dissolved(),
     v.claimDeadline(), v.dissolveShare(), v.allowLatePayment(),
   ]);
+  const stored = loadCred(account);
   const me = account
     ? await Promise.all([v.isExecutive(account), v.isStaff(account), v.paid(account), c.MockKRW.balanceOf(account), v.claimed(account),
-      ethBalance(account)])
-    : [false, false, false, 0n, false, 0n];
+      ethBalance(account), stored ? c.StudentCertificate.verify(...credArgs(stored), account).then(([ok]) => ok, () => false) : false])
+    : [false, false, false, 0n, false, 0n, false];
+  // 저장된 증명서는 열 때마다 체인에서 다시 확인한다 (만료·폐기·체인 재배포면 무효)
+  if (stored && !me[6]) localStorage.removeItem(`cred:${account.toLowerCase()}`);
   const roles = [];
   const a = account?.toLowerCase();
   const role = {
@@ -60,7 +63,7 @@ async function snapshot(c, account) {
   return {
     now, phase: Number(phase), balance, payerCount, totalRaised, refundableUntil, termEnd, president, vicePresident,
     treasurer, pendingTreasurer, auditor, owner, issuer, dissolved, claimDeadline, dissolveShare, allowLatePayment,
-    role, isExec: me[0], isStaff: me[1], isPayer: me[2], myBalance: me[3], claimed: me[4], eth: me[5], roles,
+    credValid: me[6], role, isExec: me[0], isStaff: me[1], isPayer: me[2], myBalance: me[3], claimed: me[4], eth: me[5], roles,
   };
 }
 
@@ -111,7 +114,7 @@ export default function App() {
   const visible = s ? TABS.filter(([, , show]) => show(s.role)) : [];
   const current = visible.find(([n]) => n === tabName) ?? visible[0]; // 계정을 바꿔 탭이 사라지면 첫 탭으로
   const Tab = current?.[1];
-  const ctx = { c, s, account: conn?.account, run, refresh, cred: loadCred(conn?.account), setMsg };
+  const ctx = { c, s, account: conn?.account, run, refresh, cred: s?.credValid ? loadCred(conn?.account) : null, setMsg };
   return (
     <>
       <header>

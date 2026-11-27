@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { api, cfg, credArgs, demoCred, faucet, isLocal, saveCred, won } from "../chain.js";
+import { api, cfg, credArgs, demoCred, faucet, isLocal, preflight, saveCred, won } from "../chain.js";
 import Dashboard from "../tabs/Dashboard.jsx";
 import { STEPS, plainStatus, quorum, remaining, stepState, todos } from "./logic.js";
 
@@ -152,6 +152,7 @@ function PayStep({ c, s, cred, run, account }) {
             onClick={() => run("회비 내기", async () => {
               // 허락이 블록에 기록된 뒤 납부한다. MetaMask가 예전 블록 기준으로 가스를 추정해 "허락 없음"으로 실패하지 않게 한도를 직접 준다
               if ((await c.MockKRW.allowance(account, v.target)) < FEE) await (await c.MockKRW.approve(v.target, FEE)).wait();
+              await preflight(v, "pay", credArgs(cred), account);
               return v.pay(...credArgs(cred), { gasLimit: 400_000n });
             })}>
             ② 회비 내기

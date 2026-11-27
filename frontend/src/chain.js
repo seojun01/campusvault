@@ -51,15 +51,32 @@ export const won = (n) => `${Number(n).toLocaleString("ko-KR")}원`;
 
 const allErrors = new ethers.Interface(Object.values(cfg.abis).flat().filter((x) => x.type === "error"));
 
-/// 실패 이유를 커스텀 에러 이름으로 보여 준다. 토큰·증명서 컨트랙트에서 난 오류도 이름을 찾는다
+// 컨트랙트 오류 이름 → 학생이 이해할 문장
+const KO = {
+  InvalidCredential: "학생 증명서가 유효하지 않아요 (만료·폐기되었거나 다른 네트워크용). 증명서를 다시 받아 주세요",
+  WrongPhase: "지금 단계에서는 할 수 없어요 (기간이 아니거나 이미 마감됨)",
+  NotAllowed: "이 계정으로는 할 수 없거나 이미 한 일이에요",
+  InvalidInput: "입력값이 올바르지 않아요",
+  ERC20InsufficientAllowance: "토큰 사용 허락이 아직 반영되지 않았어요. 잠시 뒤 다시 시도하세요",
+  ERC20InsufficientBalance: "모의 원화가 부족해요. 먼저 모의 원화를 받으세요",
+  ReentrancyGuardReentrantCall: "같은 요청이 겹쳤어요. 다시 시도하세요",
+};
+
+/// 실패 이유. 토큰·증명서 컨트랙트에서 난 오류도 이름을 찾아 문장으로 바꾼다
 export function reason(e) {
-  if (e?.revert?.name) return e.revert.name;
+  let name = e?.revert?.name;
   const data = e?.data ?? e?.info?.error?.data ?? e?.error?.data;
-  if (typeof data === "string" && data.startsWith("0x") && data.length >= 10) {
-    try { return allErrors.parseError(data).name; } catch { /* 모르는 오류면 아래 메시지 */ }
+  if (!name && typeof data === "string" && data.startsWith("0x") && data.length >= 10) {
+    try { name = allErrors.parseError(data).name; } catch { /* 모르는 오류면 아래 메시지 */ }
   }
+  if (name) return KO[name] ?? name;
+  if (e?.code === "ACTION_REJECTED") return "MetaMask에서 취소했어요";
   return e?.shortMessage ?? e?.message ?? String(e);
 }
+
+/// 보내기 전에 최신 체인 상태로 시험 실행한다. 실패할 거래는 MetaMask에 보내지 않고 이유를 보여 준다
+export const preflight = (contract, method, args, from) =>
+  contract.connect(new ethers.JsonRpcProvider(RPC))[method].staticCall(...args, { from });
 
 // 학생 증명서는 주소별로 브라우저에 보관한다.
 export const loadCred = (addr) => JSON.parse(localStorage.getItem(`cred:${addr?.toLowerCase()}`) ?? "null");
