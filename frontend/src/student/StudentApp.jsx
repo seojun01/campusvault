@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, cfg, credArgs, demoCred, faucet, isLocal, preflight, saveCred, won } from "../chain.js";
 import Dashboard from "../tabs/Dashboard.jsx";
+import Election from "../tabs/Election.jsx";
 import { STEPS, plainStatus, quorum, remaining, stepState, todos } from "./logic.js";
 
 const FEE = 12000n;
@@ -142,7 +143,7 @@ function PayStep({ c, s, cred, run, account }) {
       <h2>학생회비 12,000원을 내요</h2>
       <p>시연용 <b>모의 원화</b>로 냅니다. 버튼으로 무료로 받는 가짜 돈이에요. 회비를 내면 학생회 지출에 이의를 제기하고 투표할 수 있습니다.</p>
       {!canPay ? (
-        <p className="warn">지금은 회비를 받는 기간이 아니에요{s.phase === 0 ? " (학생회 선출 전)" : s.phase === 3 ? " (학생회 해산됨)" : ""}.</p>
+        <p className="warn">지금은 회비를 받는 기간이 아니에요{s.phase === 0 ? ". 학생회 선거가 진행 중이니 아래 \"둘러보기\"에서 선거에 참여하세요" : s.phase === 3 ? " (학생회 해산됨)" : ""}.</p>
       ) : (
         <div className="row">
           <button className="btn line" disabled={hasToken} onClick={() => run("모의 원화 받기", () => c.MockKRW.mint(account, FEE))}>
@@ -200,6 +201,14 @@ function Home(ctx) {
         ["투표권", s.isPayer ? "있음" : "회비를 내면 생겨요", s.isPayer ? "ok" : "muted"],
       ]} />
       {st.current < 3 && <button className="link" onClick={onSteps}>남은 단계 이어서 하기 ({STEPS[st.current]})</button>}
+
+      {s.phase === 0 && (
+        // 학생회가 아직 없으면(선거 진행 중) 후보 등록·투표를 여기서 한다
+        <>
+          <h2 className="gap">학생회 선거 진행 중</h2>
+          <Election {...ctx} />
+        </>
+      )}
 
       <h2 className="gap">지금 할 일</h2>
       {list === null ? <p className="muted">불러오는 중…</p> : items.length === 0 ? (

@@ -113,8 +113,8 @@ async function main() {
       `회장 후보 등록을 기다립니다 (${Math.round(reg / 60)}분 안에):`,
       `   1) 다른 터미널: cd frontend && VITE_CHAIN_ID=${chainId} npm run dev → http://localhost:5173`,
       `   2) MetaMask ${president.address} 계정, ${local ? "Hardhat Local" : "Sepolia"} 네트워크로 연결`,
-      `   3) "학생 증명서" 탭 → 파일 불러오기: ${file}`,
-      `   4) "선거" 탭 → 러닝메이트 주소 ${ops.vicePresident.address} 입력 → "회장 후보 등록"`,
+      `   3) 2단계(학생 증명서) → "증명서 파일이 이미 있어요" → 파일: ${file}`,
+      `   4) "학생회 지출 먼저 둘러보기" → "학생회 선거 진행 중" → 러닝메이트 ${ops.vicePresident.address} 입력 → "회장 후보 등록"`,
     ].join("\n"));
   } else {
     await wait(c.Election.connect(president).registerCandidate(...presCred, ops.vicePresident.address));
