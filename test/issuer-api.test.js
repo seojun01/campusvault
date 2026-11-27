@@ -1,0 +1,68 @@
+// 발급 API 로직(frontend/api/_lib.js)이 만든 증명서가 실제 컨트랙트 검증을 통과하는지
+const { expect } = require("chai");
+const { ethers } = require("hardhat");
+
+describe("메일 인증 발급 API 로직", () => {
+  let lib, cert, school, alice, bob;
+  const secret = "code-secret";
+  before(async () => {
+    lib = await import("../frontend/api/_lib.js");
+    [, alice, bob] = await ethers.getSigners();
+    school = ethers.Wallet.createRandom();
+    cert = await ethers.deployContract("StudentCertificate");
+    await cert.registerIssuer(school.address, "H");
+  });
+  const issue = (email, address) => lib.issueCredential({
+    email, address, schoolKey: school.privateKey, studentSecret: "s", certAddress: cert.target, chainId: 31337,
+  });
+
+  it("issued credential passes StudentCertificate.verify", async () => {
+    const { credential, signature } = await issue("20230000@hallym.ac.kr", alice.address);
+    const [valid] = await cert.verify(credential, signature, alice.address);
+    expect(valid).to.equal(true);
+  });
+
+  it("same email → same studentKey even with another wallet; different email → different key", async () => {
+    const a = await issue("Kim@Hallym.ac.kr ", alice.address);
+    const b = await issue("kim@hallym.ac.kr", bob.address);
+    const c = await issue("lee@hallym.ac.kr", bob.address);
+    expect(a.credential.studentKey).to.equal(b.credential.studentKey);
+    expect(a.credential.id).to.not.equal(b.credential.id);
+    expect(c.credential.studentKey).to.not.equal(b.credential.studentKey);
+  });
+
+  it("code matches only for same email+address and expires after two buckets", async () => {
+    const now = Date.now();
+    const code = lib.codeFor("kim@hallym.ac.kr", alice.address, lib.currentBucket(now), secret);
+    expect(lib.verifyCode("KIM@hallym.ac.kr", alice.address, code, secret, now)).to.equal(true);
+    expect(lib.verifyCode("kim@hallym.ac.kr", alice.address, code, secret, now + 600_000)).to.equal(true);
+    expect(lib.verifyCode("kim@hallym.ac.kr", alice.address, code, secret, now + 1_200_000)).to.equal(false);
+    expect(lib.verifyCode("kim@hallym.ac.kr", bob.address, code, secret, now)).to.equal(false);
+    expect(lib.verifyCode("kim@hallym.ac.kr", alice.address, "000000", "other", now)).to.equal(code === "000000");
+  });
+
+  it("only school domain emails are allowed", async () => {
+    expect(lib.allowedEmail("a@hallym.ac.kr")).to.equal(true);
+    expect(lib.allowedEmail("a@gmail.com")).to.equal(false);
+    expect(lib.allowedEmail("a@evilhallym.ac.kr")).to.equal(false);
+    expect(lib.badInput({ email: "a@hallym.ac.kr", address: "0x123" })[0]).to.equal(400);
+  });
+
+  it("issue handler: 401 on wrong code, credential on right code; malformed code is rejected", async () => {
+    const { default: handler } = await import("../frontend/api/issue.js");
+    Object.assign(process.env, { CODE_SECRET: secret, SCHOOL_KEY: school.privateKey, STUDENT_SECRET: "s", CERT_ADDRESS: cert.target, CHAIN_ID: "31337" });
+    const call = async (body) => {
+      const out = {};
+      const res = { status(c) { out.status = c; return res; }, json(j) { out.json = j; out.status ??= 200; return res; } };
+      await handler({ method: "POST", body }, res);
+      return out;
+    };
+    const email = "kim@hallym.ac.kr";
+    expect((await call({ email, address: alice.address, code: "12" })).status).to.equal(401);
+    expect((await call({ email, address: alice.address, code: "１２３４５６" })).status).to.equal(401);
+    const ok = await call({ email, address: alice.address, code: lib.codeFor(email, alice.address, lib.currentBucket(), secret) });
+    expect(ok.status).to.equal(200);
+    expect((await cert.verify(ok.json.credential, ok.json.signature, alice.address))[0]).to.equal(true);
+    expect((await call({ email: "x@gmail.com", address: alice.address, code: "123456" })).status).to.equal(400);
+  });
+});
