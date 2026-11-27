@@ -49,16 +49,15 @@ async function snapshot(c, account) {
   };
   // 집행부·실무진·기관(학교·감사)이 아니면 학생 화면 (당선 전 회장 후보도 여기)
   role.student = !(role.exec || role.staff || role.school || role.auditor);
+  // 오른쪽 위에는 대표 역할 하나만 (우선순위 순). 역할이 없으면 학생
   if (!account) roles.push("읽기 전용");
   else {
-    if (a === president.toLowerCase()) roles.push("회장");
-    if (a === vicePresident.toLowerCase()) roles.push("부회장");
-    if (a === treasurer.toLowerCase()) roles.push("재정국장");
-    if (me[1]) roles.push("실무진");
-    if (a === auditor.toLowerCase()) roles.push("감사");
-    if (a === issuer.toLowerCase()) roles.push("학교(발급자)");
-    if (a === owner.toLowerCase()) roles.push("owner");
-    if (me[2]) roles.push("납부자");
+    const label = [
+      [a === president.toLowerCase(), "회장"], [a === vicePresident.toLowerCase(), "부회장"],
+      [a === treasurer.toLowerCase(), "재정국장"], [me[1], "학생회원"], [a === auditor.toLowerCase(), "감사"],
+      [a === issuer.toLowerCase(), "학교"],
+    ].find(([hit]) => hit);
+    roles.push(label ? label[1] : "학생");
   }
   return {
     now, phase: Number(phase), balance, payerCount, totalRaised, refundableUntil, termEnd, president, vicePresident,
