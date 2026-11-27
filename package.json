@@ -4,7 +4,10 @@
   "description": "",
   "scripts": {
     "test": "hardhat test",
-    "sync:vault": "bash scripts/sync-vault.sh"
+    "sync:vault": "bash scripts/sync-vault.sh",
+    "demo:node": "hardhat node",
+    "demo:seed": "hardhat run scripts/seed-demo.js --network localhost",
+    "demo:ui": "npm --prefix frontend run dev"
   },
   "keywords": [],
   "author": "",
