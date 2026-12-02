@@ -71,6 +71,10 @@ contract StudentCertificate is Ownable, EIP712 {
         view
         returns (bool valid, bytes32 studentKey)
     {
+        // 가스: 값 비교와 스토리지 조회를 먼저 하고, 비싼 서명 복구(ecrecover)는 마지막에 한다
+        if (!cred.isStudent || submitter != cred.holder || !isValid(cred.issuer, cred.id, cred.expiresAt)) {
+            return (false, bytes32(0));
+        }
         bytes32 digest = _hashTypedDataV4(
             keccak256(
                 abi.encode(
@@ -79,10 +83,7 @@ contract StudentCertificate is Ownable, EIP712 {
             )
         );
         (address signer, ECDSA.RecoverError err,) = ECDSA.tryRecover(digest, sig);
-        if (
-            err != ECDSA.RecoverError.NoError || signer != cred.issuer || !cred.isStudent || submitter != cred.holder
-                || !isValid(cred.issuer, cred.id, cred.expiresAt)
-        ) return (false, bytes32(0));
+        if (err != ECDSA.RecoverError.NoError || signer != cred.issuer) return (false, bytes32(0));
         return (true, cred.studentKey);
     }
 }

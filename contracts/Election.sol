@@ -144,16 +144,21 @@ contract Election {
         uint256 bestVotes;
         uint256 complete;
         bool tie;
-        for (uint256 id = 1; id <= _teams.length; id++) {
-            if (_teams[id - 1].vicePresident == address(0)) continue;
-            complete++;
-            if (best == 0 || tally[id] > bestVotes) {
-                best = id;
-                bestVotes = tally[id];
-                tie = false;
-            } else if (tally[id] == bestVotes) {
-                tie = true;
+        // 가스: 팀 수와 득표수는 스토리지에서 한 번만 읽고, 카운터는 unchecked로 올린다
+        uint256 count = _teams.length;
+        for (uint256 id = 1; id <= count;) {
+            if (_teams[id - 1].vicePresident != address(0)) {
+                complete++;
+                uint256 votes = tally[id];
+                if (best == 0 || votes > bestVotes) {
+                    best = id;
+                    bestVotes = votes;
+                    tie = false;
+                } else if (votes == bestVotes) {
+                    tie = true;
+                }
             }
+            unchecked { ++id; } // id <= count라 넘칠 수 없다
         }
 
         bool success = complete > 0 && validVotes >= minVotes && !tie;

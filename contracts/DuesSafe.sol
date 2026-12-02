@@ -159,8 +159,13 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         return Phase.Operating;
     }
 
-    modifier inPhase(Phase p) {
+    // 가스: modifier 본문은 쓰는 함수마다 복사되므로 검사는 internal 함수로 빼고 modifier는 호출만 한다 (코드 크기 절감)
+    function _checkPhase(Phase p) internal view {
         if (phase() != p) revert WrongPhase();
+    }
+
+    modifier inPhase(Phase p) {
+        _checkPhase(p);
         _;
     }
 
@@ -266,7 +271,8 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     function claimRefund() external nonReentrant inPhase(Phase.Collecting) {
         if (!paid[msg.sender]) revert NotAllowed();
         paid[msg.sender] = false; // 송금 전에 기록부터 지운다
-        _keyUsed[_payerKey[msg.sender]] = false;
+        bytes32 key = _payerKey[msg.sender]; // 가스: 스토리지는 한 번만 읽어 지역 변수에 둔다
+        _keyUsed[key] = false;
         delete _payerKey[msg.sender];
         payerCount--;
         token.safeTransfer(msg.sender, FEE);
@@ -311,12 +317,15 @@ contract DuesSafe is Ownable, ReentrancyGuard {
     function approveProposal(uint256 id) external inPhase(Phase.Operating) {
         Proposal storage p = _proposals[id];
         Status st = p.status;
-        if (!isExecutive(msg.sender) || _approved[id][msg.sender]) revert NotAllowed();
+        // 가스: 스토리지 조회를 외부 호출(isExecutive)보다 앞에 둔다
+        if (_approved[id][msg.sender] || !isExecutive(msg.sender)) revert NotAllowed();
         // 승인 기준을 넘긴 뒤에도 승인을 보탤 수 있다: 승인자가 폐기되면 남은 집행부원이 채운다
         if (st == Status.Frozen || st == Status.Executed || st == Status.Rejected) revert WrongPhase();
         _approved[id][msg.sender] = true;
         emit Approved(id, msg.sender);
-        if (st != Status.Proposed || _validApprovals(id) < _required()) return;
+        if (st != Status.Proposed) return;
+        (uint256 approvals, uint256 required) = _approvals(id);
+        if (approvals < required) return;
         if (p.tier == Tier.Small) {
             p.status = Status.Approved;
         } else if (p.tier == Tier.Medium) {
@@ -333,7 +342,9 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         if (p.status == Status.Voting && block.timestamp >= p.voteEnd) _resolve(id, p);
         bool ready = p.status == Status.Approved || p.status == Status.Passed
             || (p.status == Status.Timelock && block.timestamp >= p.timelockEnd);
-        if (!ready || _validApprovals(id) < _required()) revert NotAllowed();
+        if (!ready) revert NotAllowed();
+        (uint256 approvals, uint256 required) = _approvals(id);
+        if (approvals < required) revert NotAllowed();
         p.status = Status.Executed;
         p.executedAt = uint64(block.timestamp);
         token.safeTransfer(p.to, p.amount);
@@ -417,7 +428,8 @@ contract DuesSafe is Ownable, ReentrancyGuard {
 
     function attachReceipt(uint256 id, bytes32 hash) external {
         Proposal storage p = _proposals[id];
-        if (!isExecutive(msg.sender) || p.status != Status.Executed || p.receipt != 0 || hash == 0) revert NotAllowed();
+        // 가스: 값 비교 → 스토리지 → 외부 호출 순으로 검사한다
+        if (hash == 0 || p.status != Status.Executed || p.receipt != 0 || !isExecutive(msg.sender)) revert NotAllowed();
         p.receipt = hash;
         emit ReceiptAttached(id, hash);
     }
@@ -431,12 +443,13 @@ contract DuesSafe is Ownable, ReentrancyGuard {
             if (ph != Phase.Operating) revert WrongPhase();
             if (!isExecutive(msg.sender) || _dissolveApproved[msg.sender]) revert NotAllowed();
             _dissolveApproved[msg.sender] = true;
-            address[3] memory ex = [president, vicePresident, treasurer];
+            (address[3] memory ex, bool[3] memory ok, uint256 required) = _execStatus();
             uint256 n;
-            for (uint256 i; i < 3; i++) {
-                if (_dissolveApproved[ex[i]] && isExecutive(ex[i])) n++;
+            for (uint256 i; i < 3;) {
+                if (ok[i] && _dissolveApproved[ex[i]]) n++;
+                unchecked { ++i; } // i < 3이라 넘칠 수 없다
             }
-            if (n < _required()) return;
+            if (n < required) return;
         } else if (ph == Phase.Pending || ph == Phase.Dissolved) {
             revert WrongPhase();
         }
@@ -486,16 +499,23 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         uint256 winSmallMed;
         uint256 termSmall;
         uint256 termNoVote;
-        for (uint256 i; i < _proposals.length; i++) {
+        // 가스: 길이·필드는 스토리지에서 한 번만 읽고, 카운터는 unchecked로 올린다
+        uint256 count = _proposals.length;
+        for (uint256 i; i < count;) {
             Proposal storage q = _proposals[i];
-            if (q.status == Status.Rejected || q.tier == Tier.Large) continue;
-            bool inWindow = q.status != Status.Executed || q.executedAt + window > block.timestamp;
-            if (q.tier == Tier.Small) {
-                termSmall += q.amount;
-                if (inWindow) winSmall += q.amount;
+            Status s = q.status;
+            Tier t = q.tier;
+            if (s != Status.Rejected && t != Tier.Large) {
+                uint256 amt = q.amount;
+                bool inWindow = s != Status.Executed || q.executedAt + window > block.timestamp;
+                if (t == Tier.Small) {
+                    termSmall += amt;
+                    if (inWindow) winSmall += amt;
+                }
+                if (inWindow) winSmallMed += amt;
+                if (!q.viaVote) termNoVote += amt;
             }
-            if (inWindow) winSmallMed += q.amount;
-            if (!q.viaVote) termNoVote += q.amount;
+            unchecked { ++i; } // i < count라 넘칠 수 없다
         }
         if (tier == Tier.Small && (winSmall + amount > WINDOW_SMALL_LIMIT || (termSmall + amount) * 100 > total * 10)) {
             tier = Tier.Medium;
@@ -503,21 +523,30 @@ contract DuesSafe is Ownable, ReentrancyGuard {
         if ((winSmallMed + amount) * 100 > total * 20 || (termNoVote + amount) * 100 > total * 40) tier = Tier.Large;
     }
 
-    function _validApprovals(uint256 id) internal view returns (uint256 n) {
-        address[3] memory ex = [president, vicePresident, treasurer];
-        for (uint256 i; i < 3; i++) {
-            if (_approved[id][ex[i]] && isExecutive(ex[i])) n++;
-        }
-    }
-
-    /// max(2, 유효 집행부원 과반): 한 명만 남아도 혼자서는 집행할 수 없다.
-    function _required() internal view returns (uint256) {
-        address[3] memory ex = [president, vicePresident, treasurer];
+    /// 집행부 3명의 유효 여부와 필요 승인 수를 한 번에 구한다.
+    /// 가스: isExecutive는 스토리지 읽기와 외부 호출(cert.isValid)이 있어, 승인 수와 기준을 따로 구하면 같은 조회가 두 번 일어난다.
+    /// 필요 승인 수 = max(2, 유효 집행부원 과반): 한 명만 남아도 혼자서는 집행할 수 없다.
+    function _execStatus() internal view returns (address[3] memory ex, bool[3] memory ok, uint256 required) {
+        ex = [president, vicePresident, treasurer];
         uint256 valid;
-        for (uint256 i; i < 3; i++) {
-            if (isExecutive(ex[i])) valid++;
+        for (uint256 i; i < 3;) {
+            if (isExecutive(ex[i])) {
+                ok[i] = true;
+                valid++;
+            }
+            unchecked { ++i; } // i < 3이라 넘칠 수 없다
         }
         uint256 majority = valid / 2 + 1;
-        return majority > 2 ? majority : 2;
+        required = majority > 2 ? majority : 2;
+    }
+
+    /// 제안 id에 대해 유효한 집행부원의 승인 수와 필요 승인 수.
+    function _approvals(uint256 id) internal view returns (uint256 n, uint256 required) {
+        (address[3] memory ex, bool[3] memory ok, uint256 req) = _execStatus();
+        for (uint256 i; i < 3;) {
+            if (ok[i] && _approved[id][ex[i]]) n++;
+            unchecked { ++i; } // i < 3이라 넘칠 수 없다
+        }
+        required = req;
     }
 }
