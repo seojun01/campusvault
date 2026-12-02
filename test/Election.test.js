@@ -45,6 +45,16 @@ async function castVotes(e, voters, choices) {
 }
 
 describe("Election", () => {
+  it("auditor cannot register or join a team (finalize would be stuck otherwise)", async () => {
+    const c = await loadFixture(deployElection);
+    const [pres, aud] = await Promise.all([4, 2].map(c.student)); // s[2] = 감사
+    await expect(c.election.connect(aud.signer).registerCandidate(aud.cred, aud.sig, pres.signer.address))
+      .to.be.revertedWithCustomError(c.election, "NotAllowed");
+    await c.election.connect(pres.signer).registerCandidate(pres.cred, pres.sig, aud.signer.address);
+    await expect(c.election.connect(aud.signer).joinTeam(1, aud.cred, aud.sig))
+      .to.be.revertedWithCustomError(c.election, "NotAllowed");
+  });
+
   it("two teams, three voters commit and reveal, finalize grants executives", async () => {
     const c = await loadFixture(deployElection);
     const st = await Promise.all([4, 5, 6, 7, 8, 9, 10].map(c.student));

@@ -101,6 +101,8 @@ contract Election {
 
     /// 본인 증명서만 받고, 같은 학생(studentKey)은 한 팀에만 들어갈 수 있다.
     function _candidate(Credential calldata cred, bytes calldata sig) internal returns (CredRef memory) {
+        // 감사는 겸직 불가: 감사가 당선되면 grantExecutive가 revert해 finalize가 영원히 막힌다
+        if (msg.sender == safe.auditor()) revert NotAllowed();
         (bool ok, bytes32 key) = cert.verify(cred, sig, msg.sender);
         if (!ok) revert InvalidCredential();
         if (_candidateKey[key]) revert NotAllowed();

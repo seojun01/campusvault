@@ -49,6 +49,8 @@ describe("메일 인증 발급 API 로직", () => {
     expect(lib.allowedEmail("a@mail.hallym.ac.kr")).to.equal(false);
     expect(lib.allowedEmail("a@gmail.com")).to.equal(false);
     expect(lib.allowedEmail("a@evilhallym.ac.kr")).to.equal(false);
+    expect(lib.allowedEmail("a@hallym.ac.kr@evil.com")).to.equal(false); // 두 번째 @ 뒤로 메일이 새는 주소
+    expect(lib.allowedEmail("@hallym.ac.kr")).to.equal(false);
     expect(lib.badInput({ email: "20230000@hallym.ac.kr", address: "0x123" })[0]).to.equal(400);
   });
 

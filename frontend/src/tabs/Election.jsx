@@ -29,7 +29,9 @@ export default function Election({ c, s, account, run, cred }) {
   const saved = JSON.parse(localStorage.getItem(saltKey) ?? "null");
 
   const commit = () => run("투표 제출", () => {
-    const salt = ethers.hexlify(ethers.randomBytes(32));
+    // 같은 선택이면 저장된 salt를 다시 쓴다: 제출을 두 번 눌러도 commitment가 같아 첫 표가 유효하다
+    const old = JSON.parse(localStorage.getItem(saltKey) ?? "null");
+    const salt = old?.choice === choice ? old.salt : ethers.hexlify(ethers.randomBytes(32));
     localStorage.setItem(saltKey, JSON.stringify({ choice, salt }));
     return e.commitVote(commitOf(choice, salt, account), ...credArgs(cred));
   });

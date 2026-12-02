@@ -21,8 +21,9 @@ export const normEmail = (e) => String(e ?? "").trim().toLowerCase();
 export function allowedEmail(email, domain = process.env.ALLOWED_DOMAIN || "hallym.ac.kr") {
   const e = normEmail(email);
   // 학교 계정이면 학생·교수·조교 모두 허용. "+" 별칭(a+1@)은 같은 메일함이라 한 사람이 여러 표를 갖게 되므로 거부
-  const [local, host] = e.split("@");
-  return /^[a-z0-9._-]+$/.test(local ?? "") && host === domain.toLowerCase();
+  // "@"는 정확히 하나여야 한다: a@hallym.ac.kr@evil.com은 앞 두 조각만 보면 학교 주소로 읽힌다
+  const parts = e.split("@");
+  return parts.length === 2 && /^[a-z0-9._-]+$/.test(parts[0]) && parts[1] === domain.toLowerCase();
 }
 
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
