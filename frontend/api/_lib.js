@@ -1,10 +1,10 @@
-// 메일 인증 증명서 발급의 핵심 로직. 상태를 저장하지 않는다 (Vercel 무료 함수).
-import crypto from "node:crypto";
+// 시연 발급의 핵심 로직. 상태를 저장하지 않는다 (Vercel 무료 함수).
+// 시연을 위해 다음과 같이 진행: 실제 서비스는 학교 메일 인증 뒤에 발급하지만,
+// 교수님 체험을 위해 지갑 주소만으로 증명서를 발급하고 가스비(Sepolia ETH)를 보내 준다.
 import { ethers } from "ethers";
 
-const BUCKET_SEC = 600; // 코드 유효 단위 10분 (현재·직전 구간 허용 → 최대 20분)
-// 증명서 만료: 기본 2027-01-31, CRED_EXPIRES_AT(유닉스 초)로 바꿀 수 있다
-const expiresAt = () => Number(process.env.CRED_EXPIRES_AT || Math.floor(new Date("2027-01-31T00:00:00+09:00").getTime() / 1000));
+// 증명서 만료: 기본 2027-03-31 (체험용 임기 2027-02-28 이후), CRED_EXPIRES_AT(유닉스 초)로 바꿀 수 있다
+const expiresAt = () => Number(process.env.CRED_EXPIRES_AT || Math.floor(new Date("2027-03-31T00:00:00+09:00").getTime() / 1000));
 const TYPES = {
   Credential: [
     { name: "id", type: "uint256" },
@@ -15,49 +15,18 @@ const TYPES = {
     { name: "expiresAt", type: "uint64" },
   ],
 };
+const DRIP = ethers.parseEther("0.01");
+const DRIP_BELOW = ethers.parseEther("0.005");
 
-export const normEmail = (e) => String(e ?? "").trim().toLowerCase();
-
-export function allowedEmail(email, domain = process.env.ALLOWED_DOMAIN || "hallym.ac.kr") {
-  const e = normEmail(email);
-  // 학교 계정이면 학생·교수·조교 모두 허용. "+" 별칭(a+1@)은 같은 메일함이라 한 사람이 여러 표를 갖게 되므로 거부
-  // "@"는 정확히 하나여야 한다: a@hallym.ac.kr@evil.com은 앞 두 조각만 보면 학교 주소로 읽힌다
-  const parts = e.split("@");
-  return parts.length === 2 && /^[a-z0-9._-]+$/.test(parts[0]) && parts[1] === domain.toLowerCase();
-}
-
-const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-
-/// 10자 base32(50비트) 코드. 시도 횟수 제한이 없으므로 6자리 숫자처럼 대입으로 맞힐 수 없게 길게 한다.
-export function codeFor(email, address, bucket, secret) {
-  const mac = crypto.createHmac("sha256", secret).update(`${normEmail(email)}|${address.toLowerCase()}|${bucket}`).digest();
-  let bits = 0n;
-  for (const byte of mac.subarray(0, 7)) bits = (bits << 8n) | BigInt(byte);
-  let out = "";
-  for (let i = 0; i < 10; i++) out += B32[Number((bits >> BigInt(5 * i)) & 31n)];
-  return out;
-}
-
-export function verifyCode(email, address, code, secret, nowMs = Date.now()) {
-  const b = Math.floor(nowMs / 1000 / BUCKET_SEC);
-  const c = String(code ?? "").trim().toUpperCase();
-  if (!/^[A-Z2-7]{10}$/.test(c)) return false; // 길이가 다르면 timingSafeEqual이 예외를 던진다
-  const given = Buffer.from(c);
-  return [b, b - 1].some((x) => crypto.timingSafeEqual(Buffer.from(codeFor(email, address, x, secret)), given));
-}
-
-export const currentBucket = (nowMs = Date.now()) => Math.floor(nowMs / 1000 / BUCKET_SEC);
-
-/// studentKey는 인증된 메일에서 만든다: 같은 메일이면 지갑을 바꿔도 같은 키 → 1인 1표.
-export async function issueCredential({ email, address, schoolKey, studentSecret, certAddress, chainId }) {
-  const e = normEmail(email);
+/// 주소 하나 = 학생 한 명. 같은 주소로 다시 받으면 같은 studentKey라 두 번 납부할 수 없다.
+export async function issueDemoCredential({ address, schoolKey, studentSecret, certAddress, chainId }) {
+  const a = ethers.getAddress(address).toLowerCase();
   const school = new ethers.Wallet(schoolKey);
   const credential = {
-    // 번호는 체인에 올라가므로 비밀값을 섞어 메일을 추측하지 못하게 한다
-    id: BigInt(ethers.solidityPackedKeccak256(["string", "string", "address"], [studentSecret, e, address])),
+    id: BigInt(ethers.solidityPackedKeccak256(["string", "string", "string"], [studentSecret, "demo-id", a])),
     issuer: school.address,
-    holder: ethers.getAddress(address),
-    studentKey: ethers.solidityPackedKeccak256(["string", "string"], [studentSecret, e]),
+    holder: ethers.getAddress(a),
+    studentKey: ethers.solidityPackedKeccak256(["string", "string", "string"], [studentSecret, "demo", a]),
     isStudent: true,
     expiresAt: BigInt(expiresAt()),
   };
@@ -66,15 +35,16 @@ export async function issueCredential({ email, address, schoolKey, studentSecret
   return { credential: { ...credential, id: credential.id.toString(), expiresAt: credential.expiresAt.toString() }, signature };
 }
 
+/// 가스비가 거의 없는 주소에만 0.01 ETH를 보낸다. 보낸 tx 해시, 안 보냈으면 null.
+/// shortcut: 상태 없이 잔액으로만 제한한다. 새 주소를 계속 만들면 계속 받을 수 있어 파우셋 지갑 잔액(0.03 ETH)이 피해 상한이다.
+export async function dripGas({ address, faucet }) {
+  if ((await faucet.provider.getBalance(address)) >= DRIP_BELOW) return null;
+  const tx = await faucet.sendTransaction({ to: address, value: DRIP });
+  return tx.hash;
+}
+
 export function env(name) {
   const v = process.env[name];
   if (!v) throw new Error(`서버 설정 누락: ${name}`);
   return v;
-}
-
-/// 공통 입력 검사. 실패하면 [상태코드, 메시지]
-export function badInput(body) {
-  if (!allowedEmail(body?.email)) return [400, `학교 계정(@${process.env.ALLOWED_DOMAIN || "hallym.ac.kr"})만 쓸 수 있습니다`];
-  if (!ethers.isAddress(body?.address ?? "")) return [400, "지갑 주소가 올바르지 않습니다"];
-  return null;
 }
