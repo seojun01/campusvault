@@ -123,7 +123,7 @@ MetaMask에 Hardhat 기본 계정(`demo:node`가 출력하는 공개 테스트 �
    npx hardhat run scripts/setup-council.js --network sepolia
    npx hardhat run scripts/stage-showcase.js --network sepolia
    ```
-4. 소스 검증 (Sourcify): `npx hardhat verify --network sepolia <주소> <생성자 인자…>`
+4. 소스 검증 (Sourcify API v2, 키 불필요): `node scripts/sourcify-verify.js evidence/contracts.sepolia-verify.json frontend/src/contracts.11155111.json`
 5. `frontend/`를 Vercel에 배포합니다. 환경변수:
 
    | 이름 | 값 |

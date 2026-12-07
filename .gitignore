@@ -14,3 +14,7 @@ evidence/hardhat-*
 evidence/localhost-*
 evidence/contracts.hardhat-*
 evidence/contracts.localhost-*
+evidence-sepolia-run.log
+showcase-run.log
+showcase-run-1.log
+showcase-run-2.log

@@ -58,7 +58,9 @@ async function main() {
   if (!local) {
     // 필요 금액 = 분배액 + 배포·선거 가스(약 1,200만 가스)를 지금 가스비의 3배로 잡은 여유
     const gasPrice = (await provider.getFeeData()).gasPrice ?? 0n;
-    const estimate = need * BigInt(wallets.length) + 12_000_000n * gasPrice * 3n;
+    // 이미 가스비가 있는 지갑(이전 실행에서 받은 지갑)은 다시 보내지 않으므로 빼고 센다
+    const short = (await Promise.all(wallets.map((w) => provider.getBalance(w.address)))).filter((b) => b < need).length;
+    const estimate = need * BigInt(short) + 12_000_000n * gasPrice * 3n;
     const have = await provider.getBalance(deployer.address);
     console.log(`필요 예상 ${ethers.formatEther(estimate)} ETH, 보유 ${ethers.formatEther(have)} ETH (가스비 ${ethers.formatUnits(gasPrice, "gwei")} gwei)`);
     if (have < estimate) throw new Error(`배포 지갑 Sepolia ETH 부족 (${deployer.address}). 파우셋에서 더 받거나 가스비가 내려갈 때 다시 실행하세요`);

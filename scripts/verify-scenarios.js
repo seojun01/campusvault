@@ -142,8 +142,9 @@ async function main() {
     await bad(meta("x-double-pay", S2, "pay", W.duplicate, "학생0과 같은 studentKey로 재발급된 증명서", "studentKey당 1회", "거부 (1인 1표)"), "NotAllowed",
       v, "pay", await cred(W.duplicate, 1000, 2000), W.duplicate);
   }
-  await bad(meta("x-others-cred", S2, "pay", W.outsider, "학생1의 증명서", "제출자 = 증명서 holder", "거부"), "InvalidCredential",
-    v, "pay", await cred(W.students[1], 1001), W.outsider);
+  // 남의 증명서 사용: 회장이 학생1의 증명서로 외부인을 실무진에 등록하려 한다 (기간 조건이 없는 함수라 Sepolia 지연에도 안전)
+  await bad(meta("x-others-cred", S2, "addStaff", W.president, "외부인 주소 + 학생1의 증명서", "증명서 holder = 등록 대상", "거부"), "InvalidCredential",
+    v, "addStaff", [W.outsider.address, ...(await cred(W.students[1], 1001))], W.president);
 
   // 5. 운영 단계: 지출
   await untilTime(Number(await v.refundableUntil()));
