@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { api, cfg, credArgs, demoCred, faucet, isLocal, preflight, saveCred, won } from "../chain.js";
+import { cfg, credArgs, demoCred, faucet, isLocal, issueDemo, preflight, saveCred, won } from "../chain.js";
 import Dashboard from "../tabs/Dashboard.jsx";
 import Election from "../tabs/Election.jsx";
-import { STEPS, plainStatus, quorum, remaining, stepState, todos } from "./logic.js";
+import { STEPS, plainStatus, quorum, remaining, startView, stepState, todos } from "./logic.js";
 
 const FEE = 12000n;
 
@@ -11,7 +11,7 @@ export default function StudentApp(ctx) {
   const { s, account, cred } = ctx;
   const st = stepState({ account, eth: s.eth, cred, isPayer: s.isPayer });
   const [browse, setBrowse] = useState(false);
-  if (st.current < 3 && !browse) return <Steps {...ctx} st={st} onBrowse={() => setBrowse(true)} />;
+  if (startView({ account, st, browse }) === "steps") return <Steps {...ctx} st={st} onBrowse={() => setBrowse(true)} />;
   return <Home {...ctx} st={st} onSteps={() => setBrowse(false)} />;
 }
 
@@ -22,6 +22,37 @@ function Receipt({ rows }) {
         <div className="line" key={k}><span>{k}</span><span className={tone}>{v}</span></div>
       ))}
     </div>
+  );
+}
+
+/// 내 주소로 발급됐고 체인에서 유효한 증명서만 보관한다
+function useKeep({ c, account, setMsg, refresh }) {
+  return async (obj) => {
+    if (!obj || obj.credential.holder.toLowerCase() !== account.toLowerCase()) return setMsg({ err: "내 지갑 주소로 발급된 증명서가 아니에요" });
+    const [valid] = await c.StudentCertificate.verify(obj.credential, obj.signature, account);
+    if (!valid) return setMsg({ err: "증명서가 유효하지 않아요 (만료·폐기되었거나 다른 네트워크용)" });
+    saveCred(account, obj);
+    setMsg({ ok: "학생 증명서를 받았어요" });
+    refresh();
+  };
+}
+
+/// 시연을 위해 다음과 같이 진행: 실제 서비스의 학교 메일 인증·본인 부담 가스비 대신, 버튼 하나로 증명서와 가스비 0.01 ETH를 받는다
+export function DemoIssueButton(ctx) {
+  const keep = useKeep(ctx);
+  const [busy, setBusy] = useState(false);
+  const get = async () => {
+    setBusy(true);
+    ctx.setMsg({ ok: "시연용 학생 증명서와 가스비를 받는 중… (최대 1분)" });
+    try { await keep(await issueDemo(ctx.account)); } catch (e) { ctx.setMsg({ err: e.message }); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <button className="btn" disabled={busy} onClick={get}>시연용 학생 증명서 + 가스비 받기</button>
+      <p className="muted">시연을 위해 다음과 같이 진행합니다: 실제 서비스에서는 학교 메일 인증 뒤 증명서를 받고 가스비도 본인이 내지만,
+        이 체험에서는 버튼 하나로 이 지갑 주소에 증명서를 발급하고 Sepolia 테스트 ETH 0.01을 보내 드립니다.</p>
+    </>
   );
 }
 
@@ -44,7 +75,8 @@ function Steps(ctx) {
   );
 }
 
-function WalletStep({ s, account, setMsg, refresh }) {
+function WalletStep(ctx) {
+  const { account, setMsg, refresh } = ctx;
   if (!window.ethereum) {
     return (
       <section className="step">
@@ -67,61 +99,27 @@ function WalletStep({ s, account, setMsg, refresh }) {
   return (
     <section className="step">
       <h2>거래 수수료로 쓸 테스트 ETH를 받아요</h2>
-      <p>투표·납부를 블록체인에 기록할 때 아주 적은 수수료가 듭니다. 시연용 테스트 ETH라 <b>실제 돈이 아니고 무료</b>예요. 0.01 ETH면 충분합니다.</p>
+      <p>투표·납부를 블록체인에 기록할 때 아주 적은 수수료가 듭니다. 시연용 테스트 ETH라 <b>실제 돈이 아니고 무료</b>예요.</p>
       {isLocal ? (
         <button className="btn" onClick={() => faucet(account).then(refresh, (e) => setMsg({ err: e.message }))}>로컬 테스트 ETH 받기</button>
       ) : (
-        <>
-          <ul>
-            <li><a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noreferrer">Google Cloud 파우셋</a>: 구글 계정으로 로그인하고 내 지갑 주소를 붙여 넣기</li>
-            <li><a href="https://sepolia-faucet.pk910.de/" target="_blank" rel="noreferrer">PoW 파우셋</a>: 계정 없이 브라우저로 몇 분 채굴해서 받기</li>
-          </ul>
-          <p className="muted">내 지갑 주소: <span className="mono">{account}</span></p>
-          <button className="btn" onClick={refresh}>받았어요, 잔액 다시 확인</button>
-        </>
+        <DemoIssueButton {...ctx} />
       )}
     </section>
   );
 }
 
-function CredStep({ c, account, setMsg, refresh }) {
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
+function CredStep(ctx) {
+  const keep = useKeep(ctx);
   const [other, setOther] = useState(false);
   const [paste, setPaste] = useState("");
-
-  /// 내 주소로 발급됐고 체인에서 유효한 증명서만 보관한다
-  const keep = async (obj) => {
-    if (!obj || obj.credential.holder.toLowerCase() !== account.toLowerCase()) return setMsg({ err: "내 지갑 주소로 발급된 증명서가 아니에요" });
-    const [valid] = await c.StudentCertificate.verify(obj.credential, obj.signature, account);
-    if (!valid) return setMsg({ err: "증명서가 유효하지 않아요 (만료·폐기되었거나 다른 네트워크용)" });
-    saveCred(account, obj);
-    setMsg({ ok: "학생 증명서를 받았어요" });
-    refresh();
-  };
-  const sendCode = () => api("request-code", { email, address: account })
-    .then(() => { setSent(true); setMsg({ ok: `${email}로 코드를 보냈어요. 학교 메일함(스팸함 포함)을 확인하세요` }); }, (e) => setMsg({ err: e.message }));
-  const issue = () => api("issue", { email, address: account, code }).then(keep, (e) => setMsg({ err: e.message }));
-
   return (
     <section className="step">
-      <h2>학교 메일로 학생임을 확인해요</h2>
-      <p>학교 계정(@hallym.ac.kr) 1개당 한 명으로 인정돼요. 메일로 받은 코드를 붙여 넣으면 학생 증명서가 이 브라우저에 저장됩니다. 메일 주소는 블록체인에 올라가지 않아요.</p>
+      <h2>학생 증명서를 받아요</h2>
+      <p>학교가 서명한 학생 증명서가 있어야 회비를 내고 투표할 수 있어요. 증명서는 이 브라우저에 저장되고, 이름·학번은 블록체인에 올라가지 않아요.</p>
       {isLocal ? (
-        <button className="btn" onClick={async () => keep(await demoCred(account))}>시연용 증명서 받기 (로컬)</button>
-      ) : !sent ? (
-        <div className="row">
-          <input aria-label="학교 메일" placeholder="20231234@hallym.ac.kr" value={email} onChange={(x) => setEmail(x.target.value)} size={30} />
-          <button className="btn" disabled={!email.trim()} onClick={sendCode}>인증 코드 보내기</button>
-        </div>
-      ) : (
-        <div className="row">
-          <input aria-label="인증 코드" placeholder="메일로 받은 10자리 코드" value={code} onChange={(x) => setCode(x.target.value)} size={16} />
-          <button className="btn" disabled={code.trim().length !== 10} onClick={issue}>증명서 받기</button>
-          <button className="link" onClick={() => setSent(false)}>메일 다시 보내기</button>
-        </div>
-      )}
+        <button className="btn" onClick={async () => keep(await demoCred(ctx.account))}>시연용 증명서 받기 (로컬)</button>
+      ) : <DemoIssueButton {...ctx} />}
       <button className="link" onClick={() => setOther(!other)}>{other ? "접기" : "증명서 파일이 이미 있어요"}</button>
       {other && (
         <div>
@@ -172,7 +170,7 @@ function Home(ctx) {
   const v = c.DuesSafe;
   const [list, setList] = useState(null);
   const [mine, setMine] = useState({ voted: new Set(), challenged: new Set() });
-  const [ledger, setLedger] = useState(false);
+  const [ledger, setLedger] = useState(!account); // 지갑 없이 보는 분(교수님)께는 장부를 펼쳐 둔다
 
   useEffect(() => {
     (async () => {
@@ -194,13 +192,22 @@ function Home(ctx) {
   const q = quorum(s.payerCount);
   return (
     <div className="narrow">
-      <h2>내 학생증</h2>
+      {account && <><h2>내 학생증</h2>
       <Receipt rows={[
         ["학생 증명서", cred ? "확인됨" : "없음", cred ? "ok" : "muted"],
         ["회비", s.isPayer ? `${won(FEE)} 납부` : "미납", s.isPayer ? "ok" : "muted"],
         ["투표권", s.isPayer ? "있음" : "회비를 내면 생겨요", s.isPayer ? "ok" : "muted"],
-      ]} />
-      {st.current < 3 && <button className="link" onClick={onSteps}>남은 단계 이어서 하기 ({STEPS[st.current]})</button>}
+      ]} /></>}
+      {!account && (
+        <div className="todo">
+          <p>지금은 <b>읽기 전용</b>으로 보고 있어요. MetaMask를 Sepolia 테스트 네트워크로 연결하면 학생으로 회비 납부·이의 제기·투표를 직접 해 볼 수 있어요.
+            {!isLocal && " (Sepolia가 안 보이면 MetaMask 설정에서 \"테스트 네트워크 보기\"를 켜세요)"}</p>
+          {window.ethereum
+            ? <button className="btn" onClick={() => location.reload()}>MetaMask 연결하고 체험하기</button>
+            : <a className="btn" href="https://metamask.io/download/" target="_blank" rel="noreferrer">MetaMask 설치하기</a>}
+        </div>
+      )}
+      {account && st.current < 3 && <button className="link" onClick={onSteps}>남은 단계 이어서 하기 ({STEPS[st.current]})</button>}
 
       {s.phase === 0 && (
         // 학생회가 아직 없으면(선거 진행 중) 후보 등록·투표를 여기서 한다
@@ -210,8 +217,8 @@ function Home(ctx) {
         </>
       )}
 
-      <h2 className="gap">지금 할 일</h2>
-      {list === null ? <p className="muted">불러오는 중…</p> : items.length === 0 ? (
+      {account && <h2 className="gap">지금 할 일</h2>}
+      {!account ? null : list === null ? <p className="muted">불러오는 중…</p> : items.length === 0 ? (
         <p className="muted">{s.isPayer ? "지금 투표하거나 이의를 낼 지출이 없어요. 아래 지출 내역을 둘러보세요." : "회비를 내면 학생회 지출에 투표할 수 있어요."}</p>
       ) : items.map((t) => t.kind === "claim" ? (
         <div className="todo" key="claim">

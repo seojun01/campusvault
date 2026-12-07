@@ -74,3 +74,5 @@ section .tag { background: #e6eff8; color: var(--blue); }
 
 @media (max-width: 600px) { main { padding: 14px; } .num { font-size: 19px; } header { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.notice { max-width: 760px; margin: 0 auto 16px; padding: 10px 14px; background: #f4f7fb; border: 1px solid #d9e3ef; border-radius: 4px; font-size: 13px; }
+.notice table { font-size: 12px; width: 100%; }

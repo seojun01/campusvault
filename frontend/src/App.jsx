@@ -9,6 +9,7 @@ import ExecPanel from "./tabs/ExecPanel.jsx";
 import StudentCred from "./tabs/StudentCred.jsx";
 import Issuer from "./tabs/Issuer.jsx";
 import StudentApp from "./student/StudentApp.jsx";
+import DemoNotice from "./DemoNotice.jsx";
 
 /// 역할별로 보이는 탭. 역할은 체인에서 읽은 주소로 정한다 (화면에서 숨길 뿐, 권한 검사는 컨트랙트가 한다)
 const TABS = [
@@ -129,6 +130,7 @@ export default function App() {
         ))}
       </nav>}
       <main>
+        {!isLocal && <DemoNotice />}
         {msg && <div className={`msg ${msg.err ? "err" : "ok"}`}>{msg.err ?? msg.ok}</div>}
         {isLocal && s && conn?.account && s.eth < 10n ** 17n && (
           <div className="msg err">

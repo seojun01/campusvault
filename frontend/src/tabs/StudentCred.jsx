@@ -1,11 +1,9 @@
 import React, { useState } from "react";
-import { api, demoCred, isLocal, saveCred, short } from "../chain.js";
+import { demoCred, isLocal, saveCred, short } from "../chain.js";
+import { DemoIssueButton } from "../student/StudentApp.jsx";
 
 export default function StudentCred({ c, account, cred, setMsg, refresh }) {
   const [paste, setPaste] = useState("");
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
   /// 증명서가 내 주소 것이고 체인에서 유효할 때만 보관한다.
   const keep = async (obj) => {
     if (!obj || obj.credential.holder.toLowerCase() !== account.toLowerCase()) return setMsg({ err: "내 주소로 발급된 증명서가 아닙니다" });
@@ -16,31 +14,12 @@ export default function StudentCred({ c, account, cred, setMsg, refresh }) {
     refresh();
   };
 
-  const requestCode = async () => {
-    try {
-      await api("request-code", { email, address: account });
-      setSent(true);
-      setMsg({ ok: `${email}로 인증 코드를 보냈습니다 (스팸함도 확인하세요)` });
-    } catch (e) { setMsg({ err: e.message }); }
-  };
-  const issueByMail = async () => {
-    try { await keep(await api("issue", { email, address: account, code })); } catch (e) { setMsg({ err: e.message }); }
-  };
-
   return (
     <>
-      {!isLocal && (
+      {!isLocal && account && (
         <section>
-          <h2>학생 증명서 받기 (학교 메일 인증)</h2>
-          <p><small>학교 계정(<b>@hallym.ac.kr</b>)만 쓸 수 있고, 메일 1개당 1명으로 인정됩니다. 지갑을 바꿔 다시 받아도 한 번만 납부·투표할 수 있습니다.</small></p>
-          <div className="row">
-            <input placeholder="20231234@hallym.ac.kr" value={email} onChange={(x) => setEmail(x.target.value)} size={34} />
-            <button className="act" disabled={!account || !email} onClick={requestCode}>인증 코드 받기</button>
-          </div>
-          <div className="row">
-            <input placeholder="메일로 받은 10자리 코드" value={code} onChange={(x) => setCode(x.target.value)} size={14} />
-            <button className="act" disabled={!account || !sent || code.trim().length !== 10} onClick={issueByMail}>증명서 발급</button>
-          </div>
+          <h2>학생 증명서 받기</h2>
+          <DemoIssueButton c={c} account={account} setMsg={setMsg} refresh={refresh} />
         </section>
       )}
       <section>

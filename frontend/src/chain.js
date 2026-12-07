@@ -1,4 +1,5 @@
 import { ethers } from "ethers";
+import { explorerUrl } from "./student/logic.js";
 // 체인별 주소 파일(contracts.<chainId>.json) 중 빌드 때 VITE_CHAIN_ID로 고른다. 기본은 로컬.
 const configs = import.meta.glob("./contracts.*.json", { eager: true, import: "default" });
 export const CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
@@ -83,7 +84,7 @@ export const loadCred = (addr) => JSON.parse(localStorage.getItem(`cred:${addr?.
 export const saveCred = (addr, c) => localStorage.setItem(`cred:${addr.toLowerCase()}`, JSON.stringify(c));
 export const credArgs = (c) => [c.credential, c.signature];
 
-/// 메일 인증 발급 API (Vercel 함수)
+/// 시연 발급 API (Vercel 함수, 시연을 위해 메일 인증 대신 주소만으로 발급)
 export async function api(path, body) {
   const r = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: `서버 응답 오류 (${r.status})` }));
@@ -121,3 +122,13 @@ export const CRED_TYPES = {
   ],
 };
 export const studentKeyOf = (secret, no) => ethers.solidityPackedKeccak256(["string", "string"], [secret, String(no)]);
+
+/// 이 사이트가 가리키는 체인의 Etherscan 링크 (로컬이면 null)
+export const explorer = (kind, value) => explorerUrl(CHAIN_ID, kind, value);
+
+/// 시연 발급: 증명서를 받고, 가스비를 보냈으면 그 거래가 블록에 들어갈 때까지 기다린다
+export async function issueDemo(address) {
+  const out = await api("issue", { address });
+  if (out.gasTx) await new ethers.JsonRpcProvider(RPC).waitForTransaction(out.gasTx, 1, 120_000).catch(() => null);
+  return out;
+}

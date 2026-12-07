@@ -1,7 +1,7 @@
 // 학생 화면의 판단 로직 테스트: node --test (frontend 폴더에서 npm test)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stepState, todos, plainStatus, remaining, quorum } from "./logic.js";
+import { stepState, todos, plainStatus, remaining, quorum, startView, explorerUrl } from "./logic.js";
 
 const S = { Proposed: 0, Approved: 1, Timelock: 2, Voting: 3, Frozen: 4, Passed: 5, Executed: 6, Rejected: 7 };
 const base = { now: 1000, phase: 2, isPayer: true, claimed: false, claimDeadline: 0n, payerCount: 11n };
@@ -54,4 +54,17 @@ test("remaining time and quorum (ceil 20%)", () => {
   assert.equal(quorum(11n), 3);
   assert.equal(quorum(40n), 8);
   assert.equal(quorum(0n), 0);
+});
+
+test("startView: no wallet → read-only home; unfinished steps → steps unless browsing; all done → home", () => {
+  assert.equal(startView({ account: null, st: { current: 0 }, browse: false }), "home");
+  assert.equal(startView({ account: "0x1", st: { current: 1 }, browse: false }), "steps");
+  assert.equal(startView({ account: "0x1", st: { current: 1 }, browse: true }), "home");
+  assert.equal(startView({ account: "0x1", st: { current: 3 }, browse: false }), "home");
+});
+
+test("explorerUrl: sepolia links, none for local chain", () => {
+  assert.equal(explorerUrl(11155111, "tx", "0xab"), "https://sepolia.etherscan.io/tx/0xab");
+  assert.equal(explorerUrl(11155111, "address", "0xcd"), "https://sepolia.etherscan.io/address/0xcd");
+  assert.equal(explorerUrl(31337, "tx", "0xab"), null);
 });

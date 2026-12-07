@@ -49,3 +49,10 @@ export function todos(proposals, s, mine) {
   }
   return out.sort((a, b) => a.deadline - b.deadline);
 }
+
+/// 첫 화면: 지갑이 없으면(교수님이 MetaMask 없이 접속) 단계 안내 대신 읽기 전용 홈을 바로 보여 준다
+export const startView = ({ account, st, browse }) => (!account || browse || st.current >= 3 ? "home" : "steps");
+
+/// 블록 탐색기 링크. 로컬 체인은 탐색기가 없어 null
+export const explorerUrl = (chainId, kind, value) =>
+  Number(chainId) === 11155111 ? `https://sepolia.etherscan.io/${kind}/${value}` : null;
