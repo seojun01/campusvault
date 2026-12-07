@@ -11,13 +11,13 @@ export default async function handler(req, res) {
       address, schoolKey: env("SCHOOL_KEY"), studentSecret: env("STUDENT_SECRET"),
       certAddress: env("CERT_ADDRESS"), chainId: env("CHAIN_ID"),
     });
-    let gasTx = null;
+    let gasTx = null, gasError = false;
     if (process.env.FAUCET_KEY && process.env.SEPOLIA_RPC_URL) {
       const faucet = new ethers.Wallet(process.env.FAUCET_KEY, new ethers.JsonRpcProvider(process.env.SEPOLIA_RPC_URL));
       // 가스비 전송이 실패해도 증명서는 준다 (파우셋이 비었을 때 등)
-      gasTx = await dripGas({ address, faucet }).catch((e) => { console.error(e); return null; });
+      gasTx = await dripGas({ address, faucet }).catch((e) => { console.error(e); gasError = true; return null; });
     }
-    res.json({ ...out, gasTx });
+    res.json({ ...out, gasTx, gasError });
   } catch (e) {
     console.error(e); // 상세 원인은 Vercel 로그에만 남기고 응답에는 넣지 않는다
     res.status(500).json({ error: "발급 서버 오류. 잠시 후 다시 시도해 주세요" });

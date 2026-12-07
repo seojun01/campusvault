@@ -1,1 +1,10 @@
-{}
+{
+  "verify": {
+    "addresses": {
+      "StudentCertificate": "0xB78a058CD35E7B623752E97cfCb59e943eebe045",
+      "MockKRW": "0xe14ACBDED1a273c483B0F1BBDAF46c4deC1Ee16F",
+      "DuesSafe": "0xaE086c6d870Aa03Dbfc8cB3e933F6eD5aAd9bb4b",
+      "Election": "0x5B0521Db8F58D6CD98E82F041947379A0B0f18fA"
+    }
+  }
+}

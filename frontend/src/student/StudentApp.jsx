@@ -44,7 +44,11 @@ export function DemoIssueButton(ctx) {
   const get = async () => {
     setBusy(true);
     ctx.setMsg({ ok: "시연용 학생 증명서와 가스비를 받는 중… (최대 1분)" });
-    try { await keep(await issueDemo(ctx.account)); } catch (e) { ctx.setMsg({ err: e.message }); }
+    try {
+      const out = await issueDemo(ctx.account);
+      await keep(out);
+      if (out.gasError) ctx.setMsg({ err: "증명서는 받았지만 가스비 전송에 실패했어요. 잠시 후 버튼을 다시 눌러 주세요" });
+    } catch (e) { ctx.setMsg({ err: e.message }); }
     setBusy(false);
   };
   return (

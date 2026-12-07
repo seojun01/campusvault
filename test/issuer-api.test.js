@@ -60,4 +60,16 @@ describe("시연 발급 API (시연을 위해 메일 인증 대체)", () => {
     expect(ok.json.gasTx).to.equal(null);
     expect((await cert.verify(ok.json.credential, ok.json.signature, alice.address))[0]).to.equal(true);
   });
+
+  it("issue handler: drip failure still returns the credential and flags gasError", async () => {
+    const { default: handler } = await import("../frontend/api/issue.js");
+    Object.assign(process.env, { FAUCET_KEY: ethers.Wallet.createRandom().privateKey, SEPOLIA_RPC_URL: "http://127.0.0.1:9" });
+    const out = {};
+    const res = { status(c) { out.status = c; return res; }, json(j) { out.json = j; out.status ??= 200; return res; } };
+    await handler({ method: "POST", body: { address: bob.address } }, res);
+    delete process.env.FAUCET_KEY; delete process.env.SEPOLIA_RPC_URL;
+    expect(out.status).to.equal(200);
+    expect(out.json.gasTx).to.equal(null);
+    expect(out.json.gasError).to.equal(true);
+  });
 });
