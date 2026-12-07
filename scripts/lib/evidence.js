@@ -14,10 +14,16 @@ const allErrors = new ethers.Interface(
 
 function errorName(e) {
   if (e?.revert?.name) return e.revert.name;
-  const data = e?.data ?? e?.info?.error?.data ?? e?.error?.data;
-  if (typeof data === "string" && data.length >= 10) {
-    try { return allErrors.parseError(data).name; } catch { /* 모르는 오류 */ }
+  // RPC마다 오류 데이터 위치가 다르다 (문자열 또는 {data} 객체 안)
+  for (const d of [e?.data, e?.info?.error?.data, e?.error?.data]) {
+    const data = typeof d === "string" ? d : d?.data;
+    if (typeof data === "string" && data.length >= 10) {
+      try { return allErrors.parseError(data).name; } catch { /* 모르는 오류 */ }
+    }
   }
+  // 로컬 노드는 메시지에만 이름을 넣는다: "reverted with custom error 'NotAllowed()'"
+  const m = /custom error '(\w+)\(/.exec(e?.message ?? "");
+  if (m) return m[1];
   return e?.shortMessage ?? e?.message ?? String(e);
 }
 

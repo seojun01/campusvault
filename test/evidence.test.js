@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { ethers } = require("hardhat");
-const { openEvidence } = require("../scripts/lib/evidence");
+const { openEvidence, errorName } = require("../scripts/lib/evidence");
 
 describe("증빙 기록기 (scripts/lib/evidence.js)", () => {
   let token, cert, file, alice;
@@ -60,5 +60,11 @@ describe("증빙 기록기 (scripts/lib/evidence.js)", () => {
     await ev.step(meta("mint"), () => token.mint(alice.address, 5));
     const md = ev.toMarkdown();
     expect(md.split("\n").filter((l) => l.startsWith("| s |"))).to.have.length(1);
+  });
+
+  it("errorName reads custom error from JSON-RPC message or nested data", () => {
+    expect(errorName({ message: "VM Exception while processing transaction: reverted with custom error 'NotAllowed()'" })).to.equal("NotAllowed");
+    const data = new ethers.Interface(["error WrongPhase()"]).encodeErrorResult("WrongPhase", []);
+    expect(errorName({ info: { error: { data: { data } } } })).to.equal("WrongPhase");
   });
 });

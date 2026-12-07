@@ -10,3 +10,7 @@ frontend/dist
 !.env.example
 .vercel
 .ops
+evidence/hardhat-*
+evidence/localhost-*
+evidence/contracts.hardhat-*
+evidence/contracts.localhost-*

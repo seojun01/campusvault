@@ -1,12 +1,12 @@
-// 공개 시연용 학생회 준비: 배포 → 운영 지갑 가스비 → 선거(회장 = 운영자) → 재정국장 → Operating
+// 체험용(교수님 접속) 학생회 준비: 배포 → 운영 지갑 가스비 → 선거(회장 = 운영자) → 재정국장 → Operating
 // 회장은 개인키 없이 PRESIDENT_ADDRESS만 주면, 회장이 할 일(후보 등록·재정국장 임명)에서 멈추고 사이트 버튼을 기다린다
 // 실행: npx hardhat run scripts/setup-council.js --network sepolia   (로컬 확인: --network localhost, ELECTION_STEP_SEC=5)
 const fs = require("fs");
 const path = require("path");
 const { ethers, network } = require("hardhat");
-const { deployAll, DEMO, SPEC } = require("./deploy");
+const { deployAll, SHOWCASE, SPEC } = require("./deploy");
 const { signCredential } = require("./lib/credential");
-const { opsWallets, seedPayers } = require("./lib/ops");
+const { opsWallets, seedPayers, untilTime } = require("./lib/ops");
 
 const env = (k, d) => {
   const v = process.env[k] ?? d;
@@ -32,21 +32,6 @@ const saveJson = (name, obj) => {
   return file;
 };
 
-async function untilTime(t) {
-  for (;;) {
-    try {
-      const now = (await ethers.provider.getBlock("latest")).timestamp;
-      if (now >= t) return;
-      process.stdout.write(`\r  다음 단계까지 ${t - now}초…   `);
-      await sleep(Math.min(15, t - now) * 1000);
-      if (network.name === "localhost" || network.name === "hardhat") await network.provider.send("evm_mine");
-    } catch (e) {
-      console.log(`\n  RPC 오류, 15초 뒤 다시 시도: ${e.shortMessage ?? e.message}`); // 공개 RPC 일시 오류로 35분을 날리지 않게
-      await sleep(15000);
-    }
-  }
-}
-
 async function main() {
   const [deployer] = await ethers.getSigners();
   const provider = ethers.provider;
@@ -59,7 +44,7 @@ async function main() {
   const ops = opsWallets(provider);
   const step = Number(env("ELECTION_STEP_SEC", "600"));
   const seeds = seedPayers(provider, Number(env("SEED_PAYERS", "10")));
-  const termEnd = Math.floor(new Date(env("TERM_END", "2026-12-31T23:59:00+09:00")).getTime() / 1000);
+  const termEnd = Math.floor(new Date(env("TERM_END", "2027-02-28T23:59:00+09:00")).getTime() / 1000);
   const chainId = (await provider.getNetwork()).chainId;
   const local = chainId === 31337n;
 
@@ -90,13 +75,13 @@ async function main() {
   const revealEnd = now0 + reg + 2 * step + buffer;
   const c = await deployAll({
     school: school.address, auditor: ops.auditor.address, residual: deployer.address,
-    durations: local && process.env.USE_SPEC ? SPEC : DEMO, late: true, minVotes: 3,
+    durations: local && process.env.USE_SPEC ? SPEC : SHOWCASE, late: true, minVotes: 3, // 시연을 위해 늦은 납부 허용
     registerEnd: reg + buffer, commitEnd: reg + step + buffer, revealEnd: reg + 2 * step + buffer,
-    termLength: Math.max(termEnd - revealEnd, Number(DEMO[0]) + 3600),
+    termLength: Math.max(termEnd - revealEnd, Number(SHOWCASE[0]) + 3600),
   });
 
   // 3. 운영자 쪽 증명서 (학교 키로 직접 서명, 메일 인증 불필요)
-  const expiresAt = Math.floor(new Date("2027-01-31T00:00:00+09:00").getTime() / 1000);
+  const expiresAt = Math.floor(new Date("2027-03-31T00:00:00+09:00").getTime() / 1000);
   let nextId = 1n;
   const credFor = async (w, role) => {
     const { cred, sig } = await signCredential(school, c.StudentCertificate.target, chainId, {
