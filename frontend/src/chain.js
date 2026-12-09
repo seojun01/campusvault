@@ -132,3 +132,15 @@ export async function issueDemo(address) {
   if (out.gasTx) await new ethers.JsonRpcProvider(RPC).waitForTransaction(out.gasTx, 1, 120_000).catch(() => null);
   return out;
 }
+
+/// 공개 RPC의 getLogs 범위·개수 제한을 피해, 실패하면 구간을 반으로 쪼개 다시 조회한다.
+export async function queryLogs(contract, event, from = cfg.deployBlock ?? 0, to) {
+  to ??= await contract.runner.provider.getBlockNumber();
+  try {
+    return await contract.queryFilter(event, from, to);
+  } catch (e) {
+    if (from >= to) throw e; // 한 블록도 거절하면 RPC 쪽 문제
+    const mid = Math.floor((from + to) / 2);
+    return [...(await queryLogs(contract, event, from, mid)), ...(await queryLogs(contract, event, mid + 1, to))];
+  }
+}

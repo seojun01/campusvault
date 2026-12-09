@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { PHASES, cfg, date, explorer, short, won } from "../chain.js";
+import { PHASES, cfg, date, explorer, queryLogs, short, won } from "../chain.js";
 
 /// 주소·거래를 Etherscan 링크로 (로컬이면 글자만)
 export function Ex({ kind, value, children }) {
@@ -12,7 +12,7 @@ export default function Dashboard({ c, s }) {
   const [logs, setLogs] = useState([]);
   useEffect(() => {
     // 이벤트 로그가 곧 공개 장부다
-    Promise.all([c.DuesSafe.queryFilter("*", cfg.deployBlock ?? 0), c.Election.queryFilter("*", cfg.deployBlock ?? 0)]).then(([a, b]) =>
+    Promise.all([queryLogs(c.DuesSafe, "*"), queryLogs(c.Election, "*")]).then(([a, b]) =>
       setLogs([...a, ...b].sort((x, y) => x.blockNumber - y.blockNumber || x.index - y.index).reverse()))
       .catch(() => setLogs(null)); // 공개 RPC가 조회를 거절해도 나머지 화면은 그대로
   }, [c]);

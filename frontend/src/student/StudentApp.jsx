@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { cfg, credArgs, demoCred, faucet, isLocal, issueDemo, preflight, saveCred, won } from "../chain.js";
+import { credArgs, demoCred, faucet, isLocal, issueDemo, preflight, queryLogs, saveCred, won } from "../chain.js";
 import Dashboard from "../tabs/Dashboard.jsx";
 import Election from "../tabs/Election.jsx";
 import { STEPS, plainStatus, quorum, remaining, startView, stepState, todos } from "./logic.js";
@@ -184,8 +184,7 @@ function Home(ctx) {
       if (!account) return;
       // 컨트랙트에 "내가 투표했는지" 조회 함수가 없어 이벤트에서 내 주소를 찾는다
       // shortcut: 동결 해제 투표 같은 두 번째 투표 라운드는 구분하지 않는다. 라운드가 생기면 이벤트 블록과 라운드 시작을 비교
-      const from = cfg.deployBlock ?? 0;
-      const [voted, challenged] = await Promise.all([v.queryFilter("Voted", from), v.queryFilter("Challenged", from)]);
+      const [voted, challenged] = await Promise.all([queryLogs(v, "Voted"), queryLogs(v, "Challenged")]);
       const me = account.toLowerCase();
       const ids = (logs, i) => new Set(logs.filter((l) => l.args[i].toLowerCase() === me).map((l) => Number(l.args[0])));
       setMine({ voted: ids(voted, 1), challenged: ids(challenged, 1) });
